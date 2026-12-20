@@ -117,7 +117,38 @@ _NUMBER_RE = re.compile(
 _UNIT_OK = re.compile(r"^[\s\u00b0\u00ba\u02da%\u00b5\u03bcA-Za-z/().\u00b7*^0-9+-]*$")
 
 
-def _split_number(text: str):
+def _comma_policy(texts) -> bool | None:
+    """True when a comma in these cells is a decimal point, False when it groups thousands.
+
+    "100,000 mg" is 100.000 in a German export and 100000 in an English one, so
+    the column decides, not the single cell: a comma followed by one or two
+    digits somewhere in the column makes every comma in it a decimal point, and
+    a dot in the same column makes the commas thousands separators.
+    """
+    fractions = []
+    dot_seen = False
+    for value in texts:
+        if not isinstance(value, str):
+            continue
+        found = re.match(r"^\s*[+-]?\d+([.,])(\d+)", value)
+        if not found:
+            continue
+        if "." in value and "," in value:
+            dot_seen = True
+        if found.group(1) == ",":
+            fractions.append(len(found.group(2)))
+        elif found.group(1) == ".":
+            dot_seen = True
+    if not fractions:
+        return None
+    if any(n != 3 for n in fractions):
+        return True
+    if dot_seen:
+        return False
+    return True
+
+
+def _split_number(text: str, comma_decimal: bool | None = None):
     """(value, unit) from a cell such as "157,7 \u00b0C", or None if it is not a number."""
     m = _NUMBER_RE.match(text)
     if not m:
@@ -127,7 +158,11 @@ def _split_number(text: str):
         return None
     # a lone letter or word is a unit; a word that is not a known unit still is
     # one, but a number followed by more digits was rejected above
-    if "," in num and "." in num:
+    if comma_decimal is True:
+        num = num.replace(".", "").replace(",", ".") if "," in num else num.replace(",", "")
+    elif comma_decimal is False:
+        num = num.replace(",", "")
+    elif "," in num and "." in num:
         # 1,234.5 is a thousand separator; 1.234,5 is a decimal comma
         if num.rfind(",") < num.rfind("."):
             num = num.replace(",", "")
@@ -148,7 +183,7 @@ def _split_number(text: str):
     return value, unit
 
 
-def _number_from(cell):
+def _number_from(cell, comma_decimal: bool | None = None):
     """A float from a cell, or None when the cell is empty or not a number."""
     if cell is None:
         return None
@@ -159,7 +194,7 @@ def _number_from(cell):
     if isinstance(cell, str):
         if not cell.strip():
             return None
-        got = _split_number(cell)
+        got = _split_number(cell, comma_decimal)
         return None if got is None else got[0]
     return None
 
@@ -246,6 +281,22 @@ def _find_columns(sheet: _Sheet):
     return None
 
 
+_BETA_NAME = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(?:\u00b0\s*)?[cCkK]\s*(?:/|per|\s)\s*(?:min|minute)", re.IGNORECASE)
+
+
+def _beta_from_name(name: str) -> float | None:
+    """A heating rate written into the sheet name, as in "10 C/min"."""
+    found = _BETA_NAME.search(name or "")
+    if not found:
+        return None
+    try:
+        value = float(found.group(1).replace(",", "."))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def _beta_from(sheet: _Sheet, header_row: int, columns) -> float | None:
     """The heating rate written above or beside the header, as a number."""
     left = min(c for c, _, _ in columns.values())
@@ -289,13 +340,18 @@ def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
     values: list[float] = []
     kind = "w" if w_col else "a"
     skip_after_header = 2      # a units row right under the header is not data
+    # the column, not the cell, decides what a comma means
+    last = min(sheet.max_row, data_row + 400)
+    t_policy = _comma_policy([sheet.cell(r, t_col) for r in range(data_row, last + 1)])
+    v_policy = _comma_policy(
+        [sheet.cell(r, w_col if kind == "w" else a_col) for r in range(data_row, last + 1)])
 
     row = data_row
     while row <= sheet.max_row:
         raw_t = sheet.cell(row, t_col)
         raw_v = sheet.cell(row, w_col if kind == "w" else a_col)
-        t_val = _number_from(raw_t)
-        v_val = _number_from(raw_v)
+        t_val = _number_from(raw_t, t_policy)
+        v_val = _number_from(raw_v, v_policy)
         empty = (raw_t is None or (isinstance(raw_t, str) and not raw_t.strip())) and \
                 (raw_v is None or (isinstance(raw_v, str) and not raw_v.strip()))
         if empty:
@@ -456,6 +512,8 @@ def read_source_file(path: str) -> list[dict]:
             continue
         header_row, data_row, columns = found
         beta = _beta_from(sheet, header_row, columns)
+        if beta is None:
+            beta = _beta_from_name(sheet.title)
         blocks = _blocks(sheet, data_row, columns)
         if not blocks:
             continue
@@ -597,8 +655,10 @@ def build_layout_fixtures(folder: str) -> list[tuple[str, str]]:
     ws = wb.active
     ws["A2"], ws["B2"] = "Temperatur (\u00b0C)", "Masse (mg)"
     for i, (t, w) in enumerate(zip(temps, weights)):
+        # three decimals after the comma: "99,000 mg" must stay 99 and not become
+        # 99000, which is the one place a comma is genuinely ambiguous
         ws.cell(3 + i, 1, f"{t:.1f} \u00b0C".replace(".", ","))
-        ws.cell(3 + i, 2, f"{w:.2f} mg".replace(".", ","))
+        ws.cell(3 + i, 2, f"{w:.3f} mg".replace(".", ","))
     save("text_numbers_comma_units.xlsx", wb)
 
     # 6. extra columns on both sides: time, dm/dt and a notes column
