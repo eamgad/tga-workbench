@@ -1,4 +1,4 @@
-name: Build Kinetic Models v2.0.2
+name: Build Kinetic Models v2.0.3
 
 on:
   push:
@@ -58,12 +58,12 @@ jobs:
             'friedman_first_kj=165.897987'
             'friedman_last_kj=198.511058'
             '--- v1.4: source chain, T and W read into the grids ---'
-            'v14_max_temp_diff_k=100.2960'
-            'v14_max_rate_rel_diff=4.59e+00'
-            'v14_kas_mean_kj=118.830416'
-            'v14_fwo_mean_kj=120.505406'
-            'v14_iterative_mean_kj=119.435520'
-            'v14_friedman_mean_kj=122.437694'
+            'v14_max_temp_diff_k=106.0480'
+            'v14_max_rate_rel_diff=1.68e+00'
+            'v14_kas_mean_kj=169.763617'
+            'v14_fwo_mean_kj=168.796641'
+            'v14_iterative_mean_kj=169.625807'
+            'v14_friedman_mean_kj=170.580648'
             '--- v2.0.2: workbook layouts ---'
             'xlsx_layouts=9'
             'xlsx_title_and_blank_rows_runs=1'
