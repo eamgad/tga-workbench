@@ -243,3 +243,50 @@ The self test now writes nine workbooks, one per layout, reads each back through
 the same reader the page uses, and prints what it found, so the build proves
 every layout it claims. The workflow compares all of those lines, not the first
 thirteen.
+
+## v2.0.3: the example data, and saying when it is the example
+
+The report was that the multi heating rate page in v2.0.1 drew activation energy
+climbing from 114.70 kJ/mol at conversion 0.1 to 120.13 at 0.9, where the earlier
+versions drew a straight line. The numbers were not the user's workbook. They were
+this program's built-in example.
+
+Every one of the thirty-six numbers and all four means match the example rows
+(SOURCE_EXAMPLE) to 0.01:
+
+    alpha   0.1     0.2     0.3     0.4     0.5     0.6     0.7     0.8     0.9     mean
+    KAS     114.70  117.60  118.61  119.19  119.54  119.70  119.95  120.05  120.14  118.83
+    FWO     116.36  119.22  120.24  120.84  121.21  121.39  121.65  121.77  121.87  120.51
+    iter    115.30  118.19  119.20  119.79  120.14  120.31  120.56  120.67  120.76  119.44
+    Fried   123.53  122.51  122.91  122.16  121.96  121.29  122.56  122.11  121.65  122.30
+
+v2.0.1 could not open any .xlsx at all, because openpyxl was not in that build, so
+no file was loaded and the page ran the example. The status line it printed read
+"Source: 4 runs (β 5, 10, 15, 20 °C/min), W smoothed ...", exactly as it does for a
+loaded file, so nothing on the page said the rows were the example. That is the
+fault: a failed load was invisible.
+
+Two things changed.
+
+1. The example rows are regenerated. They are one first-order reaction with
+   Ea = 170 kJ/mol at 5, 10, 15 and 20 °C/min, with the same four row counts
+   (49, 50, 47, 45) and the same first and last weights as before. The earlier
+   rebuild kept the original temperature ranges but regenerated each run on its
+   own, so the four runs did not agree: for Ea = 170 the temperature at α = 0.5
+   must move 15 K from 5 to 20 °C/min and it moved 20 K, which is why the example
+   bent upward. On the same grid the example now reads
+
+       KAS 170.08 ... 169.01 (mean 169.76)   FWO 168.82 ... 168.29 (mean 168.80)
+       iterative 169.86 ... 168.94 (mean 169.63)   Friedman mean 170.58
+
+   a straight line at the documented activation energy.
+
+2. Every note that describes the rows says when they are the example: the status
+   line reads "Example data, no file loaded (β ...)", the summary heading carries
+   "example data", and so does the chart title. The flag clears the moment a file
+   is read.
+
+The reader and the calculations did not change. On a four-run workbook shaped like
+the reported one (T°C, T°K and a conversion column, no weight column, 50 rows a run)
+the page gives KAS 114.31 ... 114.74, and the same data fed as weights gives
+114.65 ... 114.63: the conversion column costs 0.05 kJ/mol, not a bend.

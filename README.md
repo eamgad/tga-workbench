@@ -1,11 +1,14 @@
-# Kinetic Models v2.0.2 (private build repository)
+# Kinetic Models v2.0.3 (private build repository)
 
-Private source and build repository for Kinetic Models v2.0.2, the Windows program
-published at https://github.com/eamgad/eamgad.github.io/releases/tag/kinetic-models-v2.0.2
+Private source and build repository for Kinetic Models v2.0.3, the Windows program
+published at https://github.com/eamgad/eamgad.github.io/releases/tag/kinetic-models-v2.0.3
 
 This is the v1.14 source with the faults fixed; FIXES.md records each fault and the
 before/after checks. v2.0.2 adds the workbook reader in src/kinetics/workbooks.py and
-bundles openpyxl, which is what reads .xlsx.
+bundles openpyxl, which is what reads .xlsx. v2.0.3 regenerates the built-in example
+rows so the four demo runs agree with one another, and labels example data on every
+page, because a failed file load used to leave the example looking like the user's own
+data.
 
     src/kinetics_app.py        the app, with the file loader fixed
     src/kinetics/core.py       the calculations, with alpha independent of T
@@ -17,7 +20,7 @@ bundles openpyxl, which is what reads .xlsx.
 ## Build
 
 Windows only: PyInstaller does not cross compile. Push to `main`, or run the
-"Build Kinetic Models v2.0.2" workflow by hand. The workflow installs the pinned
+"Build Kinetic Models v2.0.3" workflow by hand. The workflow installs the pinned
 versions, runs
 
     pyinstaller --noconfirm --clean "Kinetic Models.spec"
