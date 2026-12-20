@@ -290,3 +290,47 @@ The reader and the calculations did not change. On a four-run workbook shaped li
 the reported one (T°C, T°K and a conversion column, no weight column, 50 rows a run)
 the page gives KAS 114.31 ... 114.74, and the same data fed as weights gives
 114.65 ... 114.63: the conversion column costs 0.05 kJ/mol, not a bend.
+
+## v2.0.3: four runs side by side in one sheet
+
+The workbook that was reported puts its four runs across the width of one sheet:
+"free model methods", 52 rows by 59 columns, block 1 in A:N, block 2 in P:AC,
+block 3 in AE:AR, block 4 in AT:BG. Row 1 carries the heating rate of each block
+as a label cell ("β1=") with the number beside it (5, 10, 15, 20), row 2 is the
+header (T°c, W, α, α=(W1-wt)/(W1-Wf), dα, dT, tmin, dt, dα/dt, lndα/dt, T°k,
+1/T°k, E J/mole, dα/dT), and every number in the sheet is stored as text.
+
+v2.0.2 read the first block and stopped there: one run, with the heating rate
+missing, so the multi heating rate page could not run on the file at all. The
+reader now finds every block of columns in the header row, reads each block from
+its own T and W columns, and takes each block's own heating rate from the label
+in row 1. Nothing else changed: the weights still give α, the text numbers are
+still read as numbers, and a cell that is not a number still stops the read with
+the sheet, row and column named.
+
+Read that way the file gives four runs, 49, 50, 47 and 45 rows at 5, 10, 15 and
+20 °C/min, and the page gives
+
+    α      KAS     FWO     iterative  Friedman
+    0.1    93.45   95.93   94.28      108.56
+    0.2    95.78   98.20   96.60      106.48
+    0.3    97.62   100.00  98.42      108.94
+    0.4    99.75   102.07  100.54     112.30
+    0.5    101.53  103.80  102.30     111.86
+    0.6    102.88  105.13  103.65     111.34
+    0.7    104.72  106.92  105.47     115.06
+    0.8    106.90  109.05  107.64     118.35
+    0.9    109.12  111.22  109.85     118.56
+    mean   101.31  103.59  102.08     112.38
+
+Those numbers are the data's own. The KAS value at every conversion was checked
+against a separate implementation of the same formula written for this check, and
+they agree to 0.01 kJ/mol. The line rises because the four runs do not share one
+activation energy: at α = 0.1 the run at 20 °C/min is 22.6 K above the run at
+5 °C/min, at α = 0.9 it is 21.8 K above it, and one Ea would keep that gap the
+same. Each run analysed alone by Coats and Redfern gives 279, 292, 307 and 315
+kJ/mol, which is a second sign that the runs are not one single-step reaction.
+
+The self test now writes this layout (four blocks side by side, text numbers, the
+heating rate in row 1) and reads it back, and prints the four heating rates and
+the four row counts it found.

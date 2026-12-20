@@ -237,9 +237,14 @@ class _Sheet:
 
 
 def _find_columns(sheet: _Sheet):
-    """(header_row, data_row, columns) for the first header block that holds T and W or T and alpha.
+    """(header_row, data_row, [block, ...]) for the header row that holds T and W or T and alpha.
 
-    columns is {'t': (col, header, kelvin), 'w': (...), 'a': (...)}.
+    A sheet may carry several runs side by side, each its own block of columns,
+    which is how the reported workbook is laid out: four runs, each starting
+    with its own T column.  Every block is returned in column order, so each run
+    is read from its own columns and gets its own heating rate.
+
+    A block is {'t': (col, header, kelvin), 'w': (...), 'a': (...)}.
     A two-row header is joined, so "Temperature" above "(C)" still reads as one
     column, and merged header cells are seen in every column they cover.
     """
@@ -248,7 +253,8 @@ def _find_columns(sheet: _Sheet):
     # otherwise pair a label on the row above with the real header and win
     for span in (1, 2):
         for row in range(1, last + 1):
-            cols: dict[str, tuple[int, str, bool]] = {}
+            blocks: list[dict[str, tuple[int, str, bool]]] = []
+            cur: dict[str, tuple[int, str, bool]] = {}
             for col in range(1, sheet.max_col + 1):
                 first = sheet.cell(row, col)
                 text = str(first).strip() if isinstance(first, str) else ""
@@ -259,25 +265,35 @@ def _find_columns(sheet: _Sheet):
                 kind = _classify(text)
                 if kind is None:
                     continue
-                if kind in cols:
-                    # keep the first, unless the later one is Celsius and this one Kelvin
-                    if kind == "t" and cols["t"][2] and not _is_kelvin(text):
-                        cols["t"] = (col, text, False)
+                if kind == "t" and "t" in cur:
+                    # another temperature column: either the kelvin column beside
+                    # a celsius one, or the start of the next run
+                    if cur["t"][2] and not _is_kelvin(text):
+                        cur["t"] = (col, text, False)      # prefer celsius
+                        continue
+                    if not cur["t"][2] and _is_kelvin(text):
+                        continue                           # keep celsius
+                    blocks.append(cur)
+                    cur = {}
+                if kind in cur:
                     continue
-                cols[kind] = (col, text, _is_kelvin(text) if kind == "t" else False)
-            if "t" not in cols or ("w" not in cols and "a" not in cols):
+                cur[kind] = (col, text, _is_kelvin(text) if kind == "t" else False)
+            if cur:
+                blocks.append(cur)
+            blocks = [b for b in blocks if "t" in b and ("w" in b or "a" in b)]
+            if not blocks:
                 continue
             data_row = row + span
             # blank rows between the header and the first value are allowed
             probe = data_row
             while probe <= sheet.max_row and probe < data_row + 10:
                 if any(_number_from(sheet.cell(probe, c)) is not None
-                       for c, _, _ in [cols[k] for k in cols]):
+                       for block in blocks for c, _, _ in block.values()):
                     break
                 probe += 1
             if probe > sheet.max_row:
                 continue
-            return row, probe, cols
+            return row, probe, blocks
     return None
 
 
@@ -297,14 +313,31 @@ def _beta_from_name(name: str) -> float | None:
     return value if value > 0 else None
 
 
-def _beta_from(sheet: _Sheet, header_row: int, columns) -> float | None:
-    """The heating rate written above or beside the header, as a number."""
-    left = min(c for c, _, _ in columns.values())
-    right = max(c for c, _, _ in columns.values())
+def _beta_label(text) -> bool:
+    """A cell that names the heating rate: beta, b, \u03b21, "\u03b21=", "Beta =", "heating rate"."""
+    if text is None:
+        return False
+    t = _norm(text).rstrip("=:")
+    return t in {"beta", "b", "beta1", "heatingrate", "heatingratebeta", "rate"} or (
+        t.startswith("beta") and t[4:].strip("=:").isdigit())
+
+
+def _beta_from(sheet: _Sheet, header_row: int, columns,
+               left: int | None = None, right: int | None = None) -> float | None:
+    """The heating rate written above or beside this block's header, as a number.
+
+    The label may sit anywhere in the block: the reported workbook writes
+    "\u03b21=" in row 1 above the block's fifth column and the number in the cell
+    beside it, and each of its four blocks names its own rate.
+    """
+    if left is None:
+        left = min(c for c, _, _ in columns.values())
+    if right is None:
+        right = max(c for c, _, _ in columns.values())
     rows = list(range(1, max(header_row, 1)))
     rows += [header_row, header_row + 1]
     for row in rows:
-        for col in range(1, min(sheet.max_col, right + 6) + 1):
+        for col in range(max(left - 1, 1), min(sheet.max_col, right + 3) + 1):
             value = sheet.cell(row, col)
             if isinstance(value, str):
                 found = re.search(
@@ -312,16 +345,14 @@ def _beta_from(sheet: _Sheet, header_row: int, columns) -> float | None:
                     value, re.IGNORECASE)
                 if found:
                     return float(found.group(1).replace(",", "."))
-                if _norm(value) in {"beta", "b", "beta1", "\u03b21", "heatingrate",
-                                    "heatingratebeta", "rate"}:
-                    near = sheet.cell(row, col + 1)
-                    got = _number_from(near)
-                    if got:
-                        return got
+                if _beta_label(value):
+                    for step in range(1, 4):
+                        got = _number_from(sheet.cell(row, col + step))
+                        if got:
+                            return got
             elif isinstance(value, (int, float)) and not isinstance(value, bool):
                 label = sheet.cell(row, max(col - 1, 1))
-                if isinstance(label, str) and _norm(label) in {
-                        "beta", "\u03b2", "beta1", "\u03b21", "heatingrate", "rate"}:
+                if isinstance(label, str) and _beta_label(label):
                     if value > 0:
                         return float(value)
     return None
@@ -510,30 +541,39 @@ def read_source_file(path: str) -> list[dict]:
         found = _find_columns(sheet)
         if found is None:
             continue
-        header_row, data_row, columns = found
-        beta = _beta_from(sheet, header_row, columns)
-        if beta is None:
-            beta = _beta_from_name(sheet.title)
-        blocks = _blocks(sheet, data_row, columns)
-        if not blocks:
-            continue
-        sheets_read.append(sheet.title)
-        for block in blocks:
-            if block["kind"] == "w":
-                rows = list(zip(block["temps"], block["values"]))
-                alpha = None
-                key = (tuple(round(t, 4) for t in block["temps"]),
-                       tuple(round(v, 4) for v in block["values"]))
+        header_row, data_row, columns_list = found
+        sheet_runs = 0
+        for i, columns in enumerate(columns_list):
+            # a block runs from the column after the previous block to the column
+            # before the next one, so a heating rate written anywhere in it (even
+            # left of its first T column) is found and the neighbour's is not
+            if i + 1 < len(columns_list):
+                right = min(c for c, _, _ in columns_list[i + 1].values()) - 1
             else:
-                rows = [(t, None) for t in block["temps"]]
-                alpha = list(block["values"])
-                key = (tuple(round(t, 4) for t in block["temps"]),
-                       tuple(round(a, 4) for a in block["values"]))
-            if key in seen:      # the same run copied onto a second sheet
-                continue
-            seen.add(key)
-            runs.append({"beta": beta, "rows": rows, "alpha": alpha,
-                         "sheet": sheet.title})
+                right = sheet.max_col
+            left = max(1, min(c for c, _, _ in columns.values()) - 4)
+            beta = _beta_from(sheet, header_row, columns, left, right)
+            if beta is None:
+                beta = _beta_from_name(sheet.title)
+            for block in _blocks(sheet, data_row, columns):
+                if block["kind"] == "w":
+                    rows = list(zip(block["temps"], block["values"]))
+                    alpha = None
+                    key = (tuple(round(t, 4) for t in block["temps"]),
+                           tuple(round(v, 4) for v in block["values"]))
+                else:
+                    rows = [(t, None) for t in block["temps"]]
+                    alpha = list(block["values"])
+                    key = (tuple(round(t, 4) for t in block["temps"]),
+                           tuple(round(a, 4) for a in block["values"]))
+                if key in seen:      # the same run copied onto a second sheet
+                    continue
+                seen.add(key)
+                runs.append({"beta": beta, "rows": rows, "alpha": alpha,
+                             "sheet": sheet.title})
+                sheet_runs += 1
+        if sheet_runs:
+            sheets_read.append(sheet.title)
 
     if runs:
         return runs
@@ -703,5 +743,27 @@ def build_layout_fixtures(folder: str) -> list[tuple[str, str]]:
         ws.cell(3 + i, 1, round(t + 273.15, 2))
         ws.cell(3 + i, 2, w)
     save("kelvin_only.xlsx", wb)
+
+    # 10. four runs side by side in one sheet, each its own block of columns, the
+    # heating rate written in row 1 as "\u03b21=" with the number beside it, and
+    # every number stored as text: the layout the reported workbook arrives in
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "free model methods"
+    ws["C1"] = "W1-Wt"
+    heads = ["T\u00b0c", "W", "\u03b1", "d\u03b1", "dT", "tmin", "dt",
+             "d\u03b1/dt", "T\u00b0k"]
+    for k, beta in enumerate((5, 10, 15, 20)):
+        first = 1 + 15 * k          # A, P, AE, AT
+        ws.cell(1, first + 4, "\u03b21=")
+        ws.cell(1, first + 5, beta)
+        for j, head in enumerate(heads):
+            ws.cell(2, first + j, head)
+        temps, weights = _sample(12, start=150 + 7 * beta)
+        for i, (t, w) in enumerate(zip(temps, weights)):
+            ws.cell(3 + i, first, f"{t:.1f}")
+            ws.cell(3 + i, first + 1, f"{w:.2f}")
+            ws.cell(3 + i, first + 2, f"{0.05 + 0.07 * i:.3f}")
+    save("four_runs_side_by_side.xlsx", wb)
 
     return made

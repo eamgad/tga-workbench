@@ -2847,6 +2847,16 @@ def selftest(out_path: str) -> int:
                                 alpha=alpha_run["alpha"])
     lines.append(f"xlsx_alpha_column_dadt_second={alpha_res['dadt'][1]:.6f}")
     lines.append(f"xlsx_alpha_column_from_alpha={alpha_res['from_alpha']}")
+    # four runs side by side in one sheet: every block read, each with its own
+    # heating rate, and the multi-rate methods run on all four
+    four = workbooks.read_source_file(os.path.join(tmp, "four_runs_side_by_side.xlsx"))
+    lines.append(f"xlsx_four_blocks_runs={len(four)}")
+    lines.append("xlsx_four_blocks_betas="
+                 + ",".join(f"{r['beta']:g}" for r in four))
+    lines.append("xlsx_four_blocks_rows="
+                 + ",".join(str(len(r['rows'])) for r in four))
+    lines.append("xlsx_four_blocks_first_t="
+                 + ",".join(f"{r['rows'][0][0]:.1f}" for r in four))
     # a cell that is not a number must be named, not turned into one
     import openpyxl
 
