@@ -1399,6 +1399,27 @@ class MultiPage(QWidget):
                 raise ValueError(f"Column {c}: the conversion header must look like α=0.5.")
         return out
 
+    def _fit_number_columns(self):
+        """Width the grid columns to the numbers they hold.
+
+        The example grid has nine conversions; a loaded run can have any
+        number of them, so after a load each column is widened to fit its
+        header and its widest number instead of being squeezed into an equal
+        share of the window.
+        """
+        for table in (self.temp_table, self.dadt_table):
+            header = table.horizontalHeader()
+            fm = table.fontMetrics()
+            for c in range(table.columnCount()):
+                header.setSectionResizeMode(c, QHeaderView.Interactive)
+                item = table.horizontalHeaderItem(c)
+                widest = fm.horizontalAdvance(item.text()) if item else 0
+                for r in range(table.rowCount()):
+                    cell = table.item(r, c)
+                    if cell is not None and cell.text():
+                        widest = max(widest, fm.horizontalAdvance(cell.text()))
+                table.setColumnWidth(c, max(widest + 16, 62))
+
     def set_grids(self, betas, alphas, temps, rates):
         self.beta_list.setText(", ".join(f"{b:g}" for b in betas))
         self.alpha_list.setText(", ".join(f"{a:g}" for a in alphas))
