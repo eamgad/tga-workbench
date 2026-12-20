@@ -1,0 +1,74 @@
+name: Build Kinetic Models v2.0
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PySide6==6.12.1 shiboken6==6.12.1 matplotlib==3.11.2 numpy==2.5.5 pillow==13.0.0 pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11
+
+      - name: Build the exe with PyInstaller
+        working-directory: src
+        run: pyinstaller --noconfirm --clean "Kinetic Models.spec"
+
+      - name: Self test the built exe
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'src\dist\Kinetic Models v2.0.exe'
+          if (-not (Test-Path $exe)) { Write-Error "exe not found at $exe"; exit 1 }
+          "exe size: $((Get-Item $exe).Length) bytes"
+          $out = Join-Path $PWD 'selftest.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', $out -Wait -PassThru
+          "exit code: $($p.ExitCode)"
+          if (-not (Test-Path $out)) { Write-Error 'the self test wrote no output file'; exit 1 }
+          $lines = Get-Content $out
+          "--- self test output ---"
+          $lines | ForEach-Object { $_ }
+          "--- end ---"
+          $expected = @(
+            'single_model=F2',
+            'single_method=Tang et al',
+            'single_r2=0.9985166936',
+            'single_ea_kj=222.009838',
+            'single_a_per_min=1.500209e+26',
+            'thermo_tp_k=450.0',
+            'thermo_ds_j=210.4212',
+            'thermo_dh_kj=218.2685',
+            'thermo_dg_kj=123.5790',
+            'kas_mean_kj=172.716752',
+            'fwo_mean_kj=173.058689',
+            'iterative_mean_kj=172.967669',
+            'kas_first_kj=157.042031'
+          )
+          if ($lines.Count -lt 13) { Write-Error "only $($lines.Count) lines of output"; exit 1 }
+          $bad = 0
+          for ($i = 0; $i -lt 13; $i++) {
+            $got = $lines[$i].Trim()
+            if ($got -ne $expected[$i]) {
+              Write-Error "line $($i+1) mismatch: got '$got', expected '$($expected[$i])'"
+              $bad = 1
+            }
+          }
+          if ($bad -ne 0) { exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Error "self test exit code $($p.ExitCode)"; exit 1 }
+          "selftest: all 13 lines match"
+
+      - name: Upload the exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinetic-models-v2.0-exe
+          path: src/dist/Kinetic Models v2.0.exe
+          if-no-files-found: error

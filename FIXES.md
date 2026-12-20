@@ -1,0 +1,207 @@
+# Kinetic Models v1.14, fixed
+
+This folder holds the source the v1.14 exe was built from, with three faults fixed
+and the calculations checked. Read "Where this source comes from" first, because
+it is not the original file tree.
+
+## Where this source comes from
+
+The archive "Kinetic Models v1.1 source and build handoff" contains v1.1 only. v1.1
+has no Source data page: no Run selector, no "Load .xlsx or .csv", no smoothing,
+no fit window. In v1.1 you type T and alpha by hand and alpha is never computed
+from W. All three faults are in code that the archive does not contain.
+
+The v1.14 source was never archived either. GitHub carries the exe and the PDF,
+nothing else, and the machine that built the exe is gone. What survives is the
+record of the build session itself, so the tree here was rebuilt by replaying that
+session's 566 recorded file edits onto the v1.1 tree.
+
+The rebuild is checkable. The app's own self test prints the thirteen lines the
+v1.1 handoff says a rebuild must reproduce, and they come out digit for digit:
+
+    single_model=F2
+    single_method=Tang et al
+    single_r2=0.9985166936
+    single_ea_kj=222.009838
+    single_a_per_min=1.500209e+26
+    thermo_tp_k=450.0
+    thermo_ds_j=210.4212
+    thermo_dh_kj=218.2685
+    thermo_dg_kj=123.5790
+    kas_mean_kj=172.716752
+    fwo_mean_kj=173.058689
+    iterative_mean_kj=172.967669
+    kas_first_kj=157.042031
+
+One piece is not original. The built-in example data (SOURCE_EXAMPLE) was read
+from the workbook "Free Model methods", which is not in the archive. It has been
+rebuilt to the same shape, four runs of 49, 50, 47 and 45 rows with the same
+temperature ranges and the same first and last weights, from a first-order model
+with Ea = 170 kJ/mol. Your own files replace it as soon as you load one, so it
+only changes the demo rows. If you want the original back, load your workbook and
+the table is yours again.
+
+## Fault 1: alpha and d-alpha/dt stay empty
+
+alpha = (W1 - W)/(W1 - Wf) needs only the weights. d-alpha/dt = (delta alpha/delta T)/beta
+needs the temperature as well. Both were computed by one function, core.source_run,
+which raised "the temperature must rise from row to row" as soon as any two
+neighbouring rows had the same temperature or a temperature that fell. That is
+ordinary in a TGA export: an isothermal hold at the start or the end, or two rows
+that round to the same temperature. One such row emptied both columns for the
+whole run, and the only sign of it was a message in the summary line.
+
+Changed in kinetics/core.py:
+
+    alpha is now formed first, from the weights alone, and is never affected by
+    the temperature column;
+    a row whose temperature does not rise gets a blank d-alpha/dt instead of
+    killing the column, and the row numbers are reported in the summary line;
+    run_to_grid skips those blank rows when it interpolates.
+
+## Fault 2: a csv file could not be loaded
+
+read_source_file opened every csv as UTF-8 only. Excel on Windows writes a csv in
+the Windows code page, where the degree sign is byte 0xb0, and writes "Unicode
+Text" as UTF-16. Neither is valid UTF-8, so both raised UnicodeDecodeError and the
+app showed "Could not read that file: 'utf-8' codec can't decode byte 0xb0".
+
+The separator handling was worse than failing. It replaced every semicolon with a
+comma and then split on commas, so a semicolon file with decimal commas, which is
+what Excel writes in an Arabic or European locale, turned "320,0;98,59" into
+T = 320.0 and W = 0.0. Every row was wrong and nothing said so.
+
+Changed in kinetics_app.py:
+
+    _read_text reads the bytes and picks the encoding: UTF-16 when there is a
+    byte-order mark, otherwise UTF-8, otherwise cp1252, which cannot fail;
+    _separator picks the separator that turns the most lines into a pair of
+    numbers, so a semicolon file with decimal commas is split on semicolons;
+    _rows_from_text returns one run per temperature restart, so several runs
+    pasted one under another become several runs;
+    quoted fields are accepted, and a missing openpyxl now says so plainly
+    instead of failing on the import.
+
+## Fault 3: T and W from an xlsx
+
+The multi-run detector looked for a header cell starting with T that contained
+"deg" or a degree sign, or was exactly t, t/c or t(c). "T (C)", which is what
+everybody types, was not recognised, so the reader fell back to columns A and B
+and loaded only the first run, with the heating rate lost.
+
+Changed in kinetics_app.py: the header test ignores spaces and also accepts
+t/k, t(k), temp, temp/c, temp(c), temperature, temperature/c and temperature(c).
+
+Also changed: a csv carries no heating rate, so it now comes back as None and the
+page keeps the beta already in that run's box, instead of forcing every run to
+5 C/min. Three csv files at 5, 10 and 20 used to arrive as three runs at 5, which
+made FWO divide by zero and KAS return nonsense. And after a load, run boxes
+beyond the runs in the file are emptied, so a three-run workbook no longer leaves
+the demo rows sitting in a fourth run looking like part of your data.
+
+## Before and after, on the same files
+
+Files in testdata, built by tools/make_data.py from a first-order model with a
+known answer (Ea = 170.0 kJ/mol, A = 1e13 1/min, three runs at 5, 10 and 20 C/min,
+W from 98.59 to 80.89).
+
+    file                 v1.14                                  fixed
+    plain_b10.csv        ok 1 run, 69 rows                      ok 1 run, 69 rows
+    euro_b10.csv         FAIL UnicodeDecodeError                ok 1 run, 69 rows
+    utf16_b10.csv        FAIL UnicodeDecodeError                ok 1 run, 69 rows
+    threecol_b10.csv     ok 1 run, 69 rows                      ok 1 run, 69 rows
+    noheader_b10.csv     ok 1 run, 69 rows                      ok 1 run, 69 rows
+    stacked_runs.csv     ok 1 run, 212 rows                     ok 3 runs, 86/69/57
+    one_run.xlsx         ok 1 run, 86 rows                      ok 1 run, 86 rows
+    three_runs.xlsx      ok 1 run, 86 rows (2 runs lost)        ok 3 runs, 86/69/57
+
+The semicolon and UTF-16 files now give exactly the same 69 pairs as the plain
+comma file, checked value by value.
+
+The summary line after loading plain_b10.csv reads W1 98.59, Wf 80.89,
+alpha 0.00 to 1.00, 69 rows, and both columns are filled for every row.
+
+A trace with one repeated temperature:
+
+    v1.14   raised, both columns empty
+    fixed   alpha filled 70/70, d-alpha/dt filled 68/70, row 21 blank and named
+
+Three csv files at 5, 10 and 20 C/min:
+
+    v1.14   beta 5, 5, 5     FWO raised ZeroDivisionError
+    fixed   beta 5, 10, 20   KAS 164.33  FWO 166.68  Friedman 170.05  iterative 165.17
+
+## The same path, through the page itself
+
+Run headless with the PySide6 the app is built with (6.12.1), pressing the page's
+own Load .xlsx or csv button:
+
+    plain_b10.csv   run box "Run 1 · beta = 5 (69 rows)"
+                    summary "W1 98.59  Wf 80.89  alpha 0.00 to 1.00  69 rows"
+                    alpha filled 69 of 69 rows, d-alpha/dt 68 of 69
+                    the alpha cell is not editable
+    three_runs.xlsx three runs: beta 5 with 86 rows, beta 10 with 69, beta 20 with 57
+
+## The calculations, checked against an independent calculation
+
+Not against the app's own earlier output, and not against the workbook: against a
+data set whose answer is known, and against my own implementation of each formula.
+
+Single heating rate, beta = 10, alpha 0.05 to 0.95:
+
+    method                        best model   Ea kJ/mol    R2        my own fit
+    Coats and Redfern             A1,F1          179.93     0.999216   179.93
+    Wanjun et al                  A1,F1          179.93     0.999216   179.93
+    Madhusudanan-Krishnan-Ninan   A1,F1          180.19     0.999222   -
+    Tang et al                    A1,F1          180.24     0.999224   180.24
+
+The app and my own fits agree to 0.01 kJ/mol. The 6 per cent gap to the true 170
+is the known approximation of the integral methods: they drop the 2RT/Ea term, and
+2RT/Ea is 6.4 per cent at 650 K with Ea = 170. It is not a code error, and it is
+the reason the multi heating rate methods are the better ones for Ea.
+
+Multi heating rate, three runs at 5, 10 and 20 C/min:
+
+    alpha   KAS     FWO     Friedman  iterative
+    0.1     152.35  154.79  167.32    153.22
+    0.2     160.39  162.62  169.82    161.20
+    0.3     163.44  165.66  168.57    164.24
+    0.4     165.19  167.43  168.97    166.01
+    0.5     166.23  168.52  168.87    167.06
+    0.6     167.08  169.41  170.03    167.93
+    0.7     167.53  169.92  170.18    168.39
+    0.8     168.03  170.49  172.13    168.91
+    0.9     168.70  171.25  174.53    169.62
+    mean    164.33  166.68  170.05    165.17
+
+KAS and FWO reproduce my own implementation of the same formulae exactly: the
+largest per-conversion difference is 0.00 kJ/mol. Friedman, which uses the rates
+directly, lands on the true 170.05. The low values at alpha = 0.1 and 0.2 are the
+usual low-conversion bias with only three heating rates, not a code fault.
+
+## Build
+
+The exe cannot be rebuilt in the environment this was prepared in: there is no
+Windows Python, no wine and no PyInstaller there, and PyInstaller does not cross
+compile. It has to be run on Windows, from this folder:
+
+    pyinstaller --noconfirm --clean "Kinetic Models.spec"
+
+Output: dist/Kinetic Models.exe. Then check it:
+
+    "dist\Kinetic Models.exe" --selftest C:\path\out.txt
+
+The first thirteen lines of out.txt must be the thirteen listed above. The v14_
+lines below them depend on the example data and will differ from your old build,
+for the reason given at the top.
+
+## Files here
+
+    src/kinetics_app.py        the app, with the loader fixed
+    src/kinetics/core.py       the calculations, with alpha independent of T
+    src/kinetics_about.py      the About dialog
+    src/kinetics/__init__.py
+    src/Kinetic Models.spec    PyInstaller one-file configuration
+    src/requirements-lock.txt  the versions v1.1 was built with
+    testdata/                  the csv and xlsx files used above
+    tools/                     the scripts that made the data and ran the checks
