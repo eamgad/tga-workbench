@@ -1,0 +1,647 @@
+"""Reading a source file: the runs of T and W (or T and alpha) inside it.
+
+A csv carries two plain columns.  A workbook does not: the data can start under
+a title, below a two-row header, in merged cells, spread over several sheets,
+with a time column, a dm/dt column or a notes column in between, with the
+numbers stored as text, with a comma for the decimal point, or with the unit
+typed into the cell.  All of that is read here.
+
+Two rules hold throughout:
+
+* a value is never invented.  A cell that is not a number is not turned into
+  one, and a row that is not in the file is not added;
+* when a file cannot be read the error names the sheet, the row and the column
+  that stopped it, so the file can be fixed rather than guessed at.
+"""
+
+from __future__ import annotations
+
+import re
+
+# how far down a sheet a header may sit (title rows, notes, blank rows above it)
+HEADER_SCAN_ROWS = 40
+# columns are capped so a stray cell in XFD does not make the scan huge
+HEADER_SCAN_COLS = 200
+
+
+class SourceFileError(Exception):
+    """A file that cannot be read, saying exactly which sheet, row and column."""
+
+
+# --------------------------------------------------------------------------
+# header words
+# --------------------------------------------------------------------------
+
+def _norm(text) -> str:
+    """A header cell as one lowercase word: no spaces, no brackets, no degree sign."""
+    t = str(text).strip().lower()
+    for a, b in (("\u00b0", "deg"), ("\u00ba", "deg"), ("\u02da", "deg"),
+                 ("\u03b1", "alpha"), ("\u03b2", "beta"), ("\u0394", "d"),
+                 ("\u03b4", "d")):
+        t = t.replace(a, b)
+    for ch in " \t\n\r_()-.,;:":
+        t = t.replace(ch, "")
+    return t
+
+
+_TIME_WORDS = {
+    "time", "times", "tmin", "tsec", "th", "t/s", "t/min", "t/h", "min", "mins",
+    "minute", "minutes", "s", "sec", "secs", "second", "seconds", "hour", "hours",
+    "elapsedtime", "time/min", "time(s)", "time(min)",
+}
+
+_ALPHA_WORDS = {
+    "alpha", "alpha%", "alphat", "conversion", "conversion%", "conversionalpha",
+    "fractionalconversion", "degreeofconversion", "extentofconversion",
+    "reactedfraction", "x", "a",
+}
+
+_KELVIN_HINTS = ("degk", "kelvin", "(k)", "k)")
+
+
+def _classify(header) -> str | None:
+    """'t' for a temperature column, 'w' for weight, 'a' for conversion, else None."""
+    if header is None:
+        return None
+    t = _norm(header)
+    if not t or t.isdigit():
+        return None
+    if t in _TIME_WORDS or t.startswith("time") or t.startswith("elapsed"):
+        return None
+    # temperature: "T", "T (C)", "T(C)", "t/k", "T\u00b0c", "temp", "temperature (\u00b0C)"
+    if t.startswith("temp") or t.startswith("temperature"):
+        return "t"
+    if t in {"t", "tc", "tk", "t/c", "t/k", "tdeg", "tdegc", "tdegk", "tcel",
+             "tkel", "tcelcius", "tcelsius", "tkelvin", "tcentigrade"}:
+        return "t"
+    if t.startswith("tdeg") or t.startswith("tcel") or t.startswith("tkel"):
+        return "t"
+    # weight: "W", "W (mg)", "weight", "mass", "W%"
+    if t.startswith("weight") or t.startswith("mass"):
+        return "w"
+    if t in {"w", "wmg", "wg", "wkg", "w%", "w/w", "wt", "wt%", "sampleweight"}:
+        return "w"
+    if (t.startswith("w") and len(t) > 1 and not t[1].isdigit()
+            and t not in {"wf", "w1", "w0", "winitial", "wfinal", "wi", "w1%"}):
+        rest = t[1:]
+        if any(u in rest for u in ("mg", "g", "%", "gram", "mass")):
+            return "w"
+    # conversion: "\u03b1", "alpha", "conversion"
+    if t in _ALPHA_WORDS:
+        return "a"
+    if t.startswith("alpha") and t[5:].strip("") in {"", "%", "t", "deg", "(%)"}:
+        return "a"
+    if t.startswith("conversion"):
+        return "a"
+    return None
+
+
+def _is_kelvin(header) -> bool:
+    t = _norm(header)
+    return "degk" in t or "kelvin" in t or t in {"tk", "t/k", "tkel", "tkelvin"}
+
+
+# --------------------------------------------------------------------------
+# cell values
+# --------------------------------------------------------------------------
+
+_NUMBER_RE = re.compile(
+    r"""^\s*
+        (?P<sign>[+-]?)
+        (?P<num>\d{1,3}(?:[ .,\u00a0]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)
+        \s*
+        (?P<unit>[^\d]*)$""",
+    re.VERBOSE,
+)
+
+_UNIT_OK = re.compile(r"^[\s\u00b0\u00ba\u02da%\u00b5\u03bcA-Za-z/().\u00b7*^0-9+-]*$")
+
+
+def _split_number(text: str):
+    """(value, unit) from a cell such as "157,7 \u00b0C", or None if it is not a number."""
+    m = _NUMBER_RE.match(text)
+    if not m:
+        return None
+    num, unit = m.group("num"), (m.group("unit") or "").strip()
+    if unit and not _UNIT_OK.match(unit):
+        return None
+    # a lone letter or word is a unit; a word that is not a known unit still is
+    # one, but a number followed by more digits was rejected above
+    if "," in num and "." in num:
+        # 1,234.5 is a thousand separator; 1.234,5 is a decimal comma
+        if num.rfind(",") < num.rfind("."):
+            num = num.replace(",", "")
+        else:
+            num = num.replace(".", "").replace(",", ".")
+    elif "," in num:
+        parts = num.split(",")
+        if len(parts) > 1 and all(len(p) == 3 for p in parts[1:]) and len(parts[0]) <= 3:
+            num = "".join(parts)
+        else:
+            num = num.replace(",", ".")
+    else:
+        num = num.replace(" ", "").replace("\u00a0", "")
+    try:
+        value = float(m.group("sign") + num)
+    except ValueError:
+        return None
+    return value, unit
+
+
+def _number_from(cell):
+    """A float from a cell, or None when the cell is empty or not a number."""
+    if cell is None:
+        return None
+    if isinstance(cell, bool):
+        return None
+    if isinstance(cell, (int, float)):
+        return float(cell)
+    if isinstance(cell, str):
+        if not cell.strip():
+            return None
+        got = _split_number(cell)
+        return None if got is None else got[0]
+    return None
+
+
+def _column_letter(col: int) -> str:
+    name = ""
+    while col > 0:
+        col, rem = divmod(col - 1, 26)
+        name = chr(65 + rem) + name
+    return name
+
+
+# --------------------------------------------------------------------------
+# one worksheet
+# --------------------------------------------------------------------------
+
+class _Sheet:
+    """A worksheet read once, with merged cells filled in for the header area."""
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.title = ws.title
+        self.max_row = ws.max_row or 0
+        self.max_col = min(ws.max_column or 0, HEADER_SCAN_COLS)
+        self._filled: dict[tuple[int, int], object] = {}
+        for rng in ws.merged_cells.ranges:
+            if rng.min_row > HEADER_SCAN_ROWS:
+                continue
+            value = ws.cell(rng.min_row, rng.min_col).value
+            if value is None:
+                continue
+            for r in range(rng.min_row, min(rng.max_row, HEADER_SCAN_ROWS) + 1):
+                for c in range(rng.min_col, min(rng.max_col, self.max_col) + 1):
+                    self._filled[(r, c)] = value
+
+    def cell(self, row: int, col: int):
+        if (row, col) in self._filled:
+            return self._filled[(row, col)]
+        return self.ws.cell(row, col).value
+
+
+def _find_columns(sheet: _Sheet):
+    """(header_row, data_row, columns) for the first header block that holds T and W or T and alpha.
+
+    columns is {'t': (col, header, kelvin), 'w': (...), 'a': (...)}.
+    A two-row header is joined, so "Temperature" above "(C)" still reads as one
+    column, and merged header cells are seen in every column they cover.
+    """
+    last = min(sheet.max_row, HEADER_SCAN_ROWS)
+    # a one-row header is tried everywhere first: a two-row header would
+    # otherwise pair a label on the row above with the real header and win
+    for span in (1, 2):
+        for row in range(1, last + 1):
+            cols: dict[str, tuple[int, str, bool]] = {}
+            for col in range(1, sheet.max_col + 1):
+                first = sheet.cell(row, col)
+                text = str(first).strip() if isinstance(first, str) else ""
+                if span == 2:
+                    second = sheet.cell(row + 1, col)
+                    if isinstance(second, str) and second.strip():
+                        text = (text + " " + second.strip()).strip()
+                kind = _classify(text)
+                if kind is None:
+                    continue
+                if kind in cols:
+                    # keep the first, unless the later one is Celsius and this one Kelvin
+                    if kind == "t" and cols["t"][2] and not _is_kelvin(text):
+                        cols["t"] = (col, text, False)
+                    continue
+                cols[kind] = (col, text, _is_kelvin(text) if kind == "t" else False)
+            if "t" not in cols or ("w" not in cols and "a" not in cols):
+                continue
+            data_row = row + span
+            # blank rows between the header and the first value are allowed
+            probe = data_row
+            while probe <= sheet.max_row and probe < data_row + 10:
+                if any(_number_from(sheet.cell(probe, c)) is not None
+                       for c, _, _ in [cols[k] for k in cols]):
+                    break
+                probe += 1
+            if probe > sheet.max_row:
+                continue
+            return row, probe, cols
+    return None
+
+
+def _beta_from(sheet: _Sheet, header_row: int, columns) -> float | None:
+    """The heating rate written above or beside the header, as a number."""
+    left = min(c for c, _, _ in columns.values())
+    right = max(c for c, _, _ in columns.values())
+    rows = list(range(1, max(header_row, 1)))
+    rows += [header_row, header_row + 1]
+    for row in rows:
+        for col in range(1, min(sheet.max_col, right + 6) + 1):
+            value = sheet.cell(row, col)
+            if isinstance(value, str):
+                found = re.search(
+                    r"(?:\u03b2|beta)\s*\d*\s*[=:]\s*([0-9]+(?:[.,][0-9]+)?)",
+                    value, re.IGNORECASE)
+                if found:
+                    return float(found.group(1).replace(",", "."))
+                if _norm(value) in {"beta", "b", "beta1", "\u03b21", "heatingrate",
+                                    "heatingratebeta", "rate"}:
+                    near = sheet.cell(row, col + 1)
+                    got = _number_from(near)
+                    if got:
+                        return got
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                label = sheet.cell(row, max(col - 1, 1))
+                if isinstance(label, str) and _norm(label) in {
+                        "beta", "\u03b2", "beta1", "\u03b21", "heatingrate", "rate"}:
+                    if value > 0:
+                        return float(value)
+    return None
+
+
+def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
+    """Every run in this sheet, reading the columns the header named."""
+    t_col, t_head, kelvin = columns["t"]
+    w_col = columns["w"][0] if "w" in columns else None
+    a_col = columns["a"][0] if "a" in columns else None
+    w_head = columns["w"][1] if "w" in columns else ""
+    a_head = columns["a"][1] if "a" in columns else ""
+
+    blocks: list[dict] = []
+    temps: list[float] = []
+    values: list[float] = []
+    kind = "w" if w_col else "a"
+    skip_after_header = 2      # a units row right under the header is not data
+
+    row = data_row
+    while row <= sheet.max_row:
+        raw_t = sheet.cell(row, t_col)
+        raw_v = sheet.cell(row, w_col if kind == "w" else a_col)
+        t_val = _number_from(raw_t)
+        v_val = _number_from(raw_v)
+        empty = (raw_t is None or (isinstance(raw_t, str) and not raw_t.strip())) and \
+                (raw_v is None or (isinstance(raw_v, str) and not raw_v.strip()))
+        if empty:
+            row += 1
+            continue
+        if t_val is None and skip_after_header > 0 and not temps:
+            skip_after_header -= 1
+            row += 1
+            continue
+        if t_val is None:
+            # a label or a footnote: end the run, unless real rows follow it
+            if _rows_follow(sheet, row + 1, t_col, w_col if kind == "w" else a_col):
+                raise SourceFileError(
+                    f"sheet '{sheet.title}', row {row}, column "
+                    f"{_column_letter(t_col)}: '{raw_t}' is not a temperature. "
+                    f"The column is headed '{t_head}'.")
+            break
+        if v_val is None:
+            if _rows_follow(sheet, row + 1, t_col, w_col if kind == "w" else a_col):
+                head = w_head if kind == "w" else a_head
+                col = w_col if kind == "w" else a_col
+                raise SourceFileError(
+                    f"sheet '{sheet.title}', row {row}, column {_column_letter(col)}: "
+                    f"'{raw_v}' is not a number. The column is headed '{head}'.")
+            break
+        if temps and t_val < temps[-1] - 1e-9 and _gap_before(sheet, row, t_col, kind, w_col, a_col):
+            # the temperature starts again lower down: a second run in this sheet
+            blocks.append({"temps": temps, "values": values})
+            temps, values = [], []
+        if kelvin:
+            t_val = t_val - 273.15
+        temps.append(t_val)
+        values.append(v_val)
+        row += 1
+    if temps:
+        blocks.append({"temps": temps, "values": values})
+    out = []
+    for block in blocks:
+        if len(block["temps"]) < 3:
+            continue
+        out.append({"temps": block["temps"], "values": block["values"], "kind": kind})
+    return out
+
+
+def _rows_follow(sheet: _Sheet, row: int, t_col: int, v_col: int) -> bool:
+    """True when a numeric pair still appears within a few rows (so a bad cell is not the end)."""
+    for r in range(row, min(row + 6, sheet.max_row + 1)):
+        if (_number_from(sheet.cell(r, t_col)) is not None
+                and _number_from(sheet.cell(r, v_col)) is not None):
+            return True
+    return False
+
+
+def _gap_before(sheet: _Sheet, row: int, t_col: int, kind: str, w_col, a_col) -> bool:
+    """True when a blank row sits between this row and the one above it."""
+    above_t = sheet.cell(row - 1, t_col)
+    return above_t is None or (isinstance(above_t, str) and not above_t.strip())
+
+
+# --------------------------------------------------------------------------
+# csv and text
+# --------------------------------------------------------------------------
+
+def _read_text(path: str) -> str:
+    """The whole file as text, whichever way Excel saved it."""
+    raw = open(path, "rb").read()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")
+
+
+def _separator(text: str) -> str:
+    """The field separator that turns the most lines into a pair of numbers."""
+    best, best_hits = ",", -1
+    for sep in ("\t", ";", ","):
+        hits = 0
+        for line in text.splitlines()[:200]:
+            parts = [p.strip().strip('"') for p in line.split(sep)]
+            if len(parts) < 2:
+                continue
+            if _split_number(parts[0]) is None or _split_number(parts[1]) is None:
+                continue
+            hits += 1
+        if hits > best_hits:
+            best, best_hits = sep, hits
+    return best
+
+
+def _rows_from_text(text: str) -> list[list[tuple[float, float]]]:
+    """The runs in the text, as lists of (T, W)."""
+    sep = _separator(text)
+    blocks, rows = [], []
+    for line in text.splitlines():
+        if not line.strip():
+            if len(rows) >= 3:
+                blocks.append(rows)
+            rows = []
+            continue
+        parts = [p.strip().strip('"') for p in line.split(sep)]
+        if len(parts) < 2:
+            continue
+        first, second = _split_number(parts[0]), _split_number(parts[1])
+        if first is None or second is None:
+            continue
+        rows.append((first[0], second[0]))
+    if len(rows) >= 3:
+        blocks.append(rows)
+    runs = []
+    for block in blocks:
+        if runs and block[0][0] > runs[-1][-1][0]:
+            runs[-1] = runs[-1] + block
+        else:
+            runs.append(block)
+    return runs
+
+
+# --------------------------------------------------------------------------
+# the file as a whole
+# --------------------------------------------------------------------------
+
+def read_source_file(path: str) -> list[dict]:
+    """Every run in a csv, txt or workbook.
+
+    Each run is {"beta", "rows", "alpha", "sheet"}.  rows are (T in degC, W) and
+    alpha is None when the weights were read; when the sheet carries a
+    conversion column instead of weights, rows are (T, None) and alpha holds the
+    conversion exactly as the file gives it.
+    """
+    low = path.lower()
+    if low.endswith((".csv", ".txt")):
+        return [{"beta": None, "rows": rows, "alpha": None, "sheet": None}
+                for rows in _rows_from_text(_read_text(path))]
+
+    try:
+        import openpyxl
+    except ImportError as exc:      # a build without openpyxl can still read csv
+        raise RuntimeError(
+            "reading .xlsx needs the openpyxl package, which this build does not carry; "
+            "save the sheet as .csv and open that instead") from exc
+
+    try:
+        wb = openpyxl.load_workbook(path, data_only=True)
+    except Exception as exc:        # noqa: BLE001 - a corrupt or locked file
+        raise SourceFileError(f"the workbook could not be opened: {exc}") from exc
+
+    runs: list[dict] = []
+    seen: set = set()
+    sheets_read: list[str] = []
+    for ws in wb.worksheets:
+        sheet = _Sheet(ws)
+        found = _find_columns(sheet)
+        if found is None:
+            continue
+        header_row, data_row, columns = found
+        beta = _beta_from(sheet, header_row, columns)
+        blocks = _blocks(sheet, data_row, columns)
+        if not blocks:
+            continue
+        sheets_read.append(sheet.title)
+        for block in blocks:
+            if block["kind"] == "w":
+                rows = list(zip(block["temps"], block["values"]))
+                alpha = None
+                key = (tuple(round(t, 4) for t in block["temps"]),
+                       tuple(round(v, 4) for v in block["values"]))
+            else:
+                rows = [(t, None) for t in block["temps"]]
+                alpha = list(block["values"])
+                key = (tuple(round(t, 4) for t in block["temps"]),
+                       tuple(round(a, 4) for a in block["values"]))
+            if key in seen:      # the same run copied onto a second sheet
+                continue
+            seen.add(key)
+            runs.append({"beta": beta, "rows": rows, "alpha": alpha,
+                         "sheet": sheet.title})
+
+    if runs:
+        return runs
+    if sheets_read:
+        return []
+    raise SourceFileError(_nothing_found(wb, path))
+
+
+def _nothing_found(wb, path: str) -> str:
+    """The most useful sentence about why no run could be read."""
+    names = ", ".join(f"'{ws.title}'" for ws in wb.worksheets[:8])
+    best = None
+    for ws in wb.worksheets:
+        sheet = _Sheet(ws)
+        for row in range(1, min(sheet.max_row, HEADER_SCAN_ROWS) + 1):
+            for col in range(1, sheet.max_col + 1):
+                value = sheet.cell(row, col)
+                kind = _classify(value) if isinstance(value, str) else None
+                if kind in ("t", "w", "a"):
+                    best = (sheet.title, row, col, value, kind)
+                    break
+            if best:
+                break
+        if best:
+            break
+    if best:
+        title, row, col, value, kind = best
+        what = {"t": "temperature", "w": "weight", "a": "conversion"}[kind]
+        return (f"no run was found in this file. The nearest header is in sheet "
+                f"'{title}', row {row}, column {_column_letter(col)} ('{value}'), a "
+                f"{what} column, but the run below it could not be paired: a run needs "
+                f"a temperature column and either a weight column (W, weight, mass) or "
+                f"a conversion column (\u03b1, alpha).")
+    return (f"no column of T and W (or T and \u03b1) was found in {path}. "
+            f"Sheets in the file: {names}.")
+
+
+# --------------------------------------------------------------------------
+# workbooks that reproduce the layouts the reader must handle
+# --------------------------------------------------------------------------
+
+def _sample(n: int = 12, start: float = 160.0):
+    """A small first-order run: rising T, falling W, three decimals."""
+    temps = [round(start + 3.1 * i, 1) for i in range(n)]
+    weights = [round(99.0 - 1.55 * i - 0.02 * i * i, 2) for i in range(n)]
+    return temps, weights
+
+
+def build_layout_fixtures(folder: str) -> list[tuple[str, str]]:
+    """Write one workbook per real-world layout. Returns [(name, path)].
+
+    These are the files the self test reads back, so every layout the reader
+    claims to handle is proved on a workbook that really has that shape.
+    """
+    import os
+
+    import openpyxl
+
+    os.makedirs(folder, exist_ok=True)
+    made: list[tuple[str, str]] = []
+
+    def save(name: str, wb):
+        path = os.path.join(folder, name)
+        wb.save(path)
+        made.append((name, path))
+
+    temps, weights = _sample()
+
+    # 1. a title row, a blank row, then the header, so nothing starts in A1
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "TGA"
+    ws["A1"] = "Thermogravimetric analysis of the sample"
+    ws["A2"] = "recorded 2017-01-22"
+    ws["A4"], ws["B4"] = "T (\u00b0C)", "W (mg)"
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(5 + i, 1, t)
+        ws.cell(5 + i, 2, w)
+    save("title_and_blank_rows.xlsx", wb)
+
+    # 2. a two-row header: "Temperature" over "(C)", "Weight" over "(mg)"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"] = "Run 3"
+    ws["B2"], ws["C2"] = "Temperature", "Weight"
+    ws["B3"], ws["C3"] = "(\u00b0C)", "(mg)"
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(4 + i, 2, t)
+        ws.cell(4 + i, 3, w)
+    save("two_row_header.xlsx", wb)
+
+    # 3. merged header cells over the two columns
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["B2"] = "Run 1, 10 \u00b0C/min"
+    ws.merge_cells("B2:C2")
+    ws["B4"], ws["C4"] = "T", "W"
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(5 + i, 2, t)
+        ws.cell(5 + i, 3, w)
+    save("merged_header.xlsx", wb)
+
+    # 4. one run per sheet, three sheets, each with its own heating rate
+    wb = openpyxl.Workbook()
+    first = True
+    for beta in (5, 10, 20):
+        ws = wb.active if first else wb.create_sheet()
+        first = False
+        ws.title = f"{beta} C per min"
+        ws["A1"] = f"\u03b2 = {beta} \u00b0C/min"
+        ws["A3"], ws["B3"] = "T (\u00b0C)", "W (mg)"
+        for i, (t, w) in enumerate(zip(*_sample(10, start=150 + beta))):
+            ws.cell(4 + i, 1, t)
+            ws.cell(4 + i, 2, w)
+    save("one_run_per_sheet.xlsx", wb)
+
+    # 5. numbers stored as text, comma decimal separator, unit inside the cell
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A2"], ws["B2"] = "Temperatur (\u00b0C)", "Masse (mg)"
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(3 + i, 1, f"{t:.1f} \u00b0C".replace(".", ","))
+        ws.cell(3 + i, 2, f"{w:.2f} mg".replace(".", ","))
+    save("text_numbers_comma_units.xlsx", wb)
+
+    # 6. extra columns on both sides: time, dm/dt and a notes column
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A2"], ws["B2"], ws["C2"], ws["D2"], ws["E2"] = (
+        "time (min)", "T (\u00b0C)", "dm/dt", "W (mg)", "notes")
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(3 + i, 1, i * 0.5)
+        ws.cell(3 + i, 2, t)
+        ws.cell(3 + i, 3, -0.05 * i)
+        ws.cell(3 + i, 4, w)
+        ws.cell(3 + i, 5, "ok" if i % 3 else "drift")
+    save("extra_columns.xlsx", wb)
+
+    # 7. the single-run sheet named the way an instrument names it
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["B1"] = "Temperature (\u00b0C)", "Weight (mg)"
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(2 + i, 1, t)
+        ws.cell(2 + i, 2, w)
+    save("single_run_named_columns.xlsx", wb)
+
+    # 8. a conversion column instead of weights, as the workbook carries it
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet 1"
+    ws["A1"], ws["B1"] = "\u03b21", 10
+    ws["D2"], ws["E2"], ws["F2"] = "T\u00b0c", "T\u00b0k", "\u03b1"
+    for i, t in enumerate(temps):
+        ws.cell(3 + i, 4, t)
+        ws.cell(3 + i, 5, round(t + 273.15, 1))
+        ws.cell(3 + i, 6, round(0.05 + 0.08 * i, 3))
+    save("alpha_column.xlsx", wb)
+
+    # 9. kelvin only
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A2"], ws["B2"] = "T (K)", "W (mg)"
+    for i, (t, w) in enumerate(zip(temps, weights)):
+        ws.cell(3 + i, 1, round(t + 273.15, 2))
+        ws.cell(3 + i, 2, w)
+    save("kelvin_only.xlsx", wb)
+
+    return made
