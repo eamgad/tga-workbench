@@ -8,3 +8,6 @@ pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.11
 # transitive: contourpy 1.4.0, cycler 0.12.1, fonttools 4.69.1, kiwisolver 1.5.1,
 # packaging 26.4, pyparsing 3.3.3, python-dateutil 4.0.0, altgraph 0.17.5
+# reading .xlsx (the app imports openpyxl when a workbook is opened)
+openpyxl==3.1.5
+et_xmlfile==2.0.0

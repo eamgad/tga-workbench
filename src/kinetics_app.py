@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 )
 
 from kinetics import core
+from kinetics.workbooks import SourceFileError, read_source_file
 from kinetics_about import AboutDialog
 
 APP_TITLE = "Kinetic Models"
@@ -1889,157 +1890,6 @@ def _number(text):
     return float(str(text).strip().replace(",", "."))
 
 
-def _runs_from_sheet(ws):
-    starts = []
-    for r in range(1, 7):
-        for c in range(1, min(ws.max_column, 90) + 1):
-            v = ws.cell(r, c).value
-            if not isinstance(v, str):
-                continue
-            t = v.strip().lower().replace(" ", "")
-            if not (t.startswith("t") and ("deg" in t or "\u00b0" in t
-                                           or t in ("t", "t/c", "t(c)", "t/k", "t(k)",
-                                                    "temp", "temp/c", "temp(c)",
-                                                    "temperature", "temperature/c",
-                                                    "temperature(c)"))):
-                continue
-            wv = ws.cell(r, c + 1).value
-            if isinstance(wv, str) and wv.strip().lower().replace(" ", "").startswith("w"):
-                if not any(abs(c - s[1]) < 2 and r == s[0] for s in starts):
-                    starts.append((r, c))
-    runs = []
-    for hr, col in starts:
-        rows = []
-        for r in range(hr + 1, ws.max_row + 1):
-            t = ws.cell(r, col).value
-            w = ws.cell(r, col + 1).value
-            if isinstance(t, (int, float)) and isinstance(w, (int, float)):
-                rows.append((float(t), float(w)))
-            elif rows:
-                break
-        if len(rows) < 3:
-            continue
-        beta = None
-        for c in range(col, min(col + 9, ws.max_column) + 1):
-            v = ws.cell(max(hr - 1, 1), c).value
-            if isinstance(v, (int, float)) and v > 0:
-                beta = float(v)
-                break
-        runs.append((beta, rows))
-    if not runs:
-        rows = []
-        for r in range(1, ws.max_row + 1):
-            t = ws.cell(r, 1).value
-            w = ws.cell(r, 2).value
-            if isinstance(t, (int, float)) and isinstance(w, (int, float)):
-                rows.append((float(t), float(w)))
-        if len(rows) >= 3:
-            runs.append((None, rows))
-    for i, (beta, rows) in enumerate(runs):
-        if beta is None:
-            runs[i] = (SOURCE_BETAS[i] if i < len(SOURCE_BETAS) else 5.0 * (i + 1), rows)
-    return runs
-
-
-def _read_text(path):
-    """The whole file as text, whichever way Excel saved it.
-
-    Excel writes a csv in the Windows code page (cp1252, so the degree sign is
-    byte 0xb0) or as UTF-16 when "Unicode Text" is chosen, and neither is valid
-    UTF-8.  The byte-order mark settles UTF-16; otherwise UTF-8 is tried first
-    and cp1252, which cannot fail, is the last resort.
-    """
-    raw = open(path, "rb").read()
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16")
-    for encoding in ("utf-8-sig", "cp1252"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("latin-1")
-
-
-def _separator(text):
-    """The field separator that turns the most lines into a pair of numbers.
-
-    Counting the separators alone is not enough: a semicolon file with decimal
-    commas holds twice as many commas as semicolons, and a counting rule would
-    split "320,0" in two.
-    """
-    best, best_hits = ",", -1
-    for sep in ("\t", ";", ","):
-        hits = 0
-        for line in text.splitlines()[:200]:
-            parts = [p.strip().strip('"') for p in line.split(sep)]
-            if len(parts) < 2:
-                continue
-            try:
-                _number(parts[0])
-                _number(parts[1])
-            except ValueError:
-                continue
-            hits += 1
-        if hits > best_hits:
-            best, best_hits = sep, hits
-    return best
-
-
-def _rows_from_text(text):
-    """The runs in the text, as lists of (T, W).
-
-    A header line, a units line or a blank line does not end a run; a run ends
-    where the temperature starts again below where the previous block stopped,
-    which is what a second run pasted under the first looks like.
-    """
-    sep = _separator(text)
-    blocks, rows = [], []
-    for line in text.splitlines():
-        if not line.strip():
-            if len(rows) >= 3:
-                blocks.append(rows)
-            rows = []
-            continue
-        parts = [p.strip().strip('"') for p in line.split(sep)]
-        if len(parts) < 2:
-            continue
-        try:
-            rows.append((_number(parts[0]), _number(parts[1])))
-        except ValueError:
-            continue
-    if len(rows) >= 3:
-        blocks.append(rows)
-    runs = []
-    for block in blocks:
-        if runs and block[0][0] > runs[-1][-1][0]:
-            runs[-1] = runs[-1] + block
-        else:
-            runs.append(block)
-    return runs
-
-
-def read_source_file(path):
-    """Runs of (T in degC, W) from a csv, txt or workbook.
-
-    A csv carries no heating rate, so the beta comes back as None and the page
-    keeps the one already in that run's box.
-    """
-    low = path.lower()
-    if low.endswith((".csv", ".txt")):
-        return [(None, rows) for rows in _rows_from_text(_read_text(path))]
-    try:
-        import openpyxl
-    except ImportError as exc:      # a build without openpyxl can still read csv
-        raise RuntimeError("reading .xlsx needs openpyxl, which this build does not "
-                           "carry; save the sheet as .csv and open that instead") from exc
-    wb = openpyxl.load_workbook(path, data_only=True)
-    for ws in wb.worksheets:
-        runs = _runs_from_sheet(ws)
-        if runs:
-            return runs
-    return []
-
-
 SOURCE_EXAMPLE = [
     [  # one run, (T in degC, W)
         (157.7, 98.9), (158.6, 98.88), (159.5, 98.85), (160.4, 98.83), (161.3, 98.8), (162.2, 98.77),
@@ -2133,8 +1983,9 @@ class SourceStore:
         if run is None:
             return None, None, None
         rows = run["rows"]
+        given = run.get("alpha")
         res = core.source_run([r[0] for r in rows], [r[1] for r in rows], run["beta"],
-                              smooth=self.smooth, window=self.window)
+                              smooth=self.smooth, window=self.window, alpha=given)
         pairs = [(t, a) for (t, w), a in zip(rows, res["alpha"])]
         if self.fit_window:
             pairs = [(t, a) for t, a in pairs if self.fit_lo <= a <= self.fit_hi]
@@ -2158,11 +2009,16 @@ class SourceStore:
         runs = self.loaded_runs()
         if not runs:
             return None, None, None, None
+        if len(runs) < 2:
+            raise ValueError(
+                "the multiple heating rate page needs at least two runs at different "
+                f"heating rates, and the source has {len(runs)}")
         betas, temps, rates, points = [], [], [], 0
         for i, run in runs:
             g = core.run_to_grid(alphas, [x[0] for x in run["rows"]],
                                  [x[1] for x in run["rows"]], run["beta"],
-                                 smooth=self.smooth, window=self.window)
+                                 smooth=self.smooth, window=self.window,
+                                 alpha=run.get("alpha"))
             missing = [a for a, v in zip(alphas, g["temps"]) if v is None]
             if missing:
                 raise ValueError(
@@ -2398,7 +2254,9 @@ class SourcePage(QWidget):
         self.table.setRowCount(max(len(run["rows"]) + 2, 12))
         for r, (t, w) in enumerate(run["rows"]):
             self.table.setItem(r, 0, QTableWidgetItem(f"{t:g}"))
-            self.table.setItem(r, 1, QTableWidgetItem(f"{w:g}"))
+            # a sheet that carries α has no weight: the cell stays empty rather
+            # than being filled with a number the file does not contain
+            self.table.setItem(r, 1, QTableWidgetItem("" if w is None else f"{w:g}"))
         self._updating = False
         self._refresh()
 
@@ -2423,7 +2281,12 @@ class SourcePage(QWidget):
             ws = w.text().strip() if w else ""
             if not ts and not ws:
                 continue
-            if not ts or not ws:
+            if not ts:
+                raise ValueError(f"row {r + 1}: T is needed")
+            if not ws:
+                if self.runs[self.current].get("alpha"):
+                    out.append((_number(ts), None))
+                    continue
                 raise ValueError(f"row {r + 1}: both T and W are needed")
             out.append((_number(ts), _number(ws)))
         return out
@@ -2467,6 +2330,9 @@ class SourcePage(QWidget):
             self.fit_state.setText("off: the single page fits every row" if not on else "")
 
     def _smoothing_note(self, res):
+        if res.get("w1") is None:
+            return ("Conversion \u03b1 read from the file; d\u03b1/dt = \u0394\u03b1/\u0394t with "
+                    "\u0394t = \u0394T/\u03b2.  No weight column was needed or used.")
         if not res.get("smooth"):
             return "No smoothing: your raw weights, exactly as entered."
         return (f"W smoothed before differentiating: Savitzky-Golay quadratic, "
@@ -2490,8 +2356,19 @@ class SourcePage(QWidget):
                 self.summary.setText("Enter at least three rows of T and W.")
                 return
             smooth, window = self._smooth_params()
-            res = core.source_run([r[0] for r in rows], [r[1] for r in rows], self._beta(),
-                                  smooth=smooth, window=window)
+            given = self.runs[self.current].get("alpha") if self.runs else None
+            if any(w is None for _, w in rows):
+                if not given or len(given) < len(rows):
+                    raise ValueError(
+                        "this run's \u03b1 came from the file, so its weight column is "
+                        "empty: edit T only, or clear the run and paste T and W")
+                weights = None
+                given = list(given[:len(rows)])
+            else:
+                weights = [r[1] for r in rows]
+                given = None
+            res = core.source_run([r[0] for r in rows], weights, self._beta(),
+                                  smooth=smooth, window=window, alpha=given)
             self.last_run = res
             self.store.touch()
             for i, (a, d) in enumerate(zip(res["alpha"], res["dadt"])):
@@ -2503,9 +2380,14 @@ class SourcePage(QWidget):
                         cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                         self.table.setItem(i, col, cell)
                     cell.setText(text)
-            self.summary.setText(f"W1 {res['w1']:.4g}  Wf {res['wf']:.4g}  "
-                                 f"\u03b1 {res['alpha'][0]:.2f} to {res['alpha'][-1]:.2f}  "
-                                 f"{len(rows)} rows")
+            if res.get("w1") is None:
+                self.summary.setText(
+                    f"\u03b1 {res['alpha'][0]:.2f} to {res['alpha'][-1]:.2f}  "
+                    f"{len(rows)} rows  (\u03b1 read from the file: this run has no weight column)")
+            else:
+                self.summary.setText(f"W1 {res['w1']:.4g}  Wf {res['wf']:.4g}  "
+                                     f"\u03b1 {res['alpha'][0]:.2f} to {res['alpha'][-1]:.2f}  "
+                                     f"{len(rows)} rows")
             if res.get("flat_rows"):
                 self.summary.setText(self.summary.text()
                                      + "  (d\u03b1/dt blank at rows "
@@ -2532,21 +2414,29 @@ class SourcePage(QWidget):
             return
         try:
             runs = read_source_file(path)
+        except SourceFileError as exc:
+            QMessageBox.warning(self, APP_TITLE, f"Could not read that file:\n\n{exc}")
+            return
         except Exception as exc:      # noqa: BLE001
-            QMessageBox.warning(self, APP_TITLE, f"Could not read that file:\n{exc}")
+            QMessageBox.warning(self, APP_TITLE, f"Could not read that file:\n\n{exc}")
             return
         if not runs:
             QMessageBox.warning(self, APP_TITLE, "No columns of T and W were found in that file.")
             return
         while len(self.runs) < len(runs):
-            self.runs.append({"beta": SOURCE_BETAS[len(self.runs) % 4], "rows": []})
-        for i, (beta, rows) in enumerate(runs):
+            self.runs.append({"beta": SOURCE_BETAS[len(self.runs) % 4], "rows": [],
+                              "alpha": None, "sheet": None})
+        for i, run in enumerate(runs):
             kept = self.runs[i]["beta"] if i < len(self.runs) else SOURCE_BETAS[i % 4]
-            self.runs[i] = {"beta": beta if beta else kept, "rows": rows}
+            self.runs[i] = {"beta": run["beta"] if run["beta"] else kept,
+                            "rows": run["rows"],
+                            "alpha": run.get("alpha"),
+                            "sheet": run.get("sheet")}
         # runs beyond the ones in the file are emptied, so no example rows are
         # left behind looking like part of his data
         for i in range(len(runs), len(self.runs)):
-            self.runs[i] = {"beta": self.runs[i]["beta"], "rows": []}
+            self.runs[i] = {"beta": self.runs[i]["beta"], "rows": [], "alpha": None,
+                            "sheet": None}
         self.current = 0
         self._rebuild_run_box()
         self._load_run(0)
@@ -2904,6 +2794,56 @@ def selftest(out_path: str) -> int:
         f"v14_iterative_mean_kj={src['iterative_mean']:.6f}",
         f"v14_friedman_mean_kj={src['friedman_mean']:.6f}",
     ]
+    # ---- v2.0.2: the workbook layouts a real file arrives in
+    # Each layout is written as a real .xlsx here and read back through the
+    # same reader the page uses, so the build proves every shape it claims.
+    import os
+    import tempfile
+
+    from kinetics import workbooks
+
+    tmp = tempfile.mkdtemp(prefix="km-layouts-")
+    made = workbooks.build_layout_fixtures(tmp)
+    lines += ["--- v2.0.2: workbook layouts ---", f"xlsx_layouts={len(made)}"]
+    for name, path in made:
+        runs = workbooks.read_source_file(path)
+        run = runs[0]
+        tag = name.replace(".xlsx", "")
+        first_t, first_w = run["rows"][0]
+        lines.append(f"xlsx_{tag}_runs={len(runs)}")
+        lines.append(f"xlsx_{tag}_rows={len(run['rows'])}")
+        if run["alpha"] is None:
+            lines.append(f"xlsx_{tag}_first_tw={first_t:.1f},{first_w:.2f}")
+        else:
+            lines.append(f"xlsx_{tag}_first_ta={first_t:.1f},{run['alpha'][0]:.3f}")
+    per_sheet = workbooks.read_source_file(os.path.join(tmp, "one_run_per_sheet.xlsx"))
+    lines.append("xlsx_one_run_per_sheet_betas="
+                 + ",".join(f"{r['beta']:g}" for r in per_sheet))
+    alpha_run = workbooks.read_source_file(os.path.join(tmp, "alpha_column.xlsx"))[0]
+    alpha_res = core.source_run([r[0] for r in alpha_run["rows"]],
+                                [r[1] for r in alpha_run["rows"]], alpha_run["beta"],
+                                alpha=alpha_run["alpha"])
+    lines.append(f"xlsx_alpha_column_dadt_second={alpha_res['dadt'][1]:.6f}")
+    lines.append(f"xlsx_alpha_column_from_alpha={alpha_res['from_alpha']}")
+    # a cell that is not a number must be named, not turned into one
+    import openpyxl
+
+    bad_path = os.path.join(tmp, "bad_cell.xlsx")
+    bad = openpyxl.Workbook()
+    bad_ws = bad.active
+    bad_ws.title = "Bad"
+    bad_ws["A2"], bad_ws["B2"] = "T (C)", "W (mg)"
+    for i, (t, w) in enumerate(zip(*workbooks._sample(8))):
+        bad_ws.cell(3 + i, 1, t)
+        bad_ws.cell(3 + i, 2, w)
+    bad_ws.cell(6, 2, "n/a")
+    bad.save(bad_path)
+    try:
+        workbooks.read_source_file(bad_path)
+        bad_msg = "no error"
+    except workbooks.SourceFileError as exc:
+        bad_msg = str(exc)
+    lines.append(f"xlsx_bad_cell_message={bad_msg}")
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0
