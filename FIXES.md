@@ -205,3 +205,41 @@ for the reason given at the top.
     src/requirements-lock.txt  the versions v1.1 was built with
     testdata/                  the csv and xlsx files used above
     tools/                     the scripts that made the data and ran the checks
+
+## v2.0.2: the workbook reader
+
+The build v2.0.1 shipped could not open a workbook at all. openpyxl, the package
+that reads .xlsx, was never installed in the build, so every workbook ended at
+"reading .xlsx needs openpyxl, which this build does not carry". With no run
+loaded, the multiple heating rate page had nothing to run, which is the other
+half of the report. openpyxl==3.1.5 and et_xmlfile==2.0.0 are now installed by
+the workflow and named in the spec's hiddenimports, because the app imports
+openpyxl inside the loader rather than at the top of the file.
+
+The reader moved to src/kinetics/workbooks.py and now reads the shapes a real
+workbook arrives in, without inventing anything:
+
+- the header is found anywhere in the first 40 rows, so a title row, a notes
+  row or blank rows above it do not stop the read;
+- a two-row header ("Temperature" over "(C)") is joined into one column name;
+- merged header cells are read as their own text in every column they cover;
+- every sheet is read, so runs may sit side by side in one sheet or one per
+  sheet, and the same run copied onto a second sheet is counted once;
+- columns are matched by their header, not by their neighbours, so a time
+  column, a dm/dt column or a notes column between or beside T and W is skipped;
+- numbers stored as text are read, with a comma for the decimal point and with
+  the unit typed into the cell ("157,7 °C", "98,9 mg");
+- a temperature column in kelvin is converted to °C, and a Celsius column is
+  preferred when a sheet carries both;
+- a sheet that carries a conversion column (α, alpha, conversion) instead of a
+  weight column is read as it stands: α comes from the file and only dα/dt is
+  formed from it, because a weight column is not there to be read;
+- the heating rate is read from a label such as "β1=10" or "β = 10 °C/min", and
+  the run keeps the rate the file gives it;
+- a cell that is not a number stops the read with the sheet, the row and the
+  column named, instead of being turned into a number or silently dropped.
+
+The self test now writes nine workbooks, one per layout, reads each back through
+the same reader the page uses, and prints what it found, so the build proves
+every layout it claims. The workflow compares all of those lines, not the first
+thirteen.
