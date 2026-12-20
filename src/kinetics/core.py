@@ -500,23 +500,39 @@ def savgol_smooth(values, window, polyorder=2):
 
 
 def source_run(t_c, weights, beta, w_initial=None, w_final=None,
-               smooth=False, window=9, polyorder=2) -> dict:
+               smooth=False, window=9, polyorder=2, alpha=None) -> dict:
     """One run of raw data: conversion from the weights, dα/dt from β and dα/dT.
 
     t_c    : temperature in degC, rising.
     weights: sample weight, one per temperature.
     beta   : heating rate, degC/min, so the time between two rows is dT/beta.
+    alpha  : the conversion the file already carries.  When it is given the
+             weights are not read at all, because a sheet that carries α has no
+             weight column to read and nothing may be invented to stand in for
+             one.  dα/dt is formed from α exactly as it is from a weight-derived α.
     """
-    if len(t_c) != len(weights):
-        raise ValueError("the temperature and weight lists must be the same length")
     if len(t_c) < 3:
         raise ValueError("at least three rows are needed")
     if beta <= 0:
         raise ValueError("the heating rate must be positive")
-    w_raw = [float(w) for w in weights]
-    w_used, window_used, points = (savgol_smooth(w_raw, window, polyorder)
-                                   if smooth else (w_raw, 0, len(w_raw)))
-    alpha = alpha_from_weight(w_used, w_initial, w_final)
+    if alpha is not None:
+        alpha = [float(a) for a in alpha]
+        if len(alpha) != len(t_c):
+            raise ValueError("the temperature and conversion lists must be the same length")
+        w_raw: list[float] = []
+        w_used, window_used, points = [], 0, len(alpha)
+        w1 = wf = None
+        smooth_used = False
+    else:
+        if len(t_c) != len(weights):
+            raise ValueError("the temperature and weight lists must be the same length")
+        w_raw = [float(w) for w in weights]
+        w_used, window_used, points = (savgol_smooth(w_raw, window, polyorder)
+                                       if smooth else (w_raw, 0, len(w_raw)))
+        alpha = alpha_from_weight(w_used, w_initial, w_final)
+        w1 = w_used[0] if w_initial is None else float(w_initial)
+        wf = w_used[-1] if w_final is None else float(w_final)
+        smooth_used = bool(smooth and window_used)
     # alpha needs only the weights, so it is formed even where the temperature
     # column cannot give a rate.  A repeated or falling T leaves that row's
     # d(alpha)/dt blank instead of emptying the whole column.
@@ -529,13 +545,13 @@ def source_run(t_c, weights, beta, w_initial=None, w_final=None,
             dadt.append(None)
             continue
         dadt.append((alpha[i] - alpha[i - 1]) / dt)
-    w1 = w_used[0] if w_initial is None else float(w_initial)
-    wf = w_used[-1] if w_final is None else float(w_final)
     return {"alpha": alpha, "dadt": dadt, "w1": w1, "wf": wf, "flat_rows": flat,
-            "smooth": bool(smooth and window_used),
+            "smooth": smooth_used,
             "window": window_used, "polyorder": polyorder if window_used else 0,
             "points": points,
-            "w_raw_first": w_raw[0], "w_raw_last": w_raw[-1],
+            "from_alpha": w1 is None,
+            "w_raw_first": w_raw[0] if w_raw else None,
+            "w_raw_last": w_raw[-1] if w_raw else None,
             "w_smooth": w_used}
 
 
@@ -554,14 +570,14 @@ def interp_at(targets, xs, ys) -> list[float | None]:
 
 
 def run_to_grid(alphas, t_c, weights, beta, w_initial=None, w_final=None,
-                smooth=False, window=9, polyorder=2) -> dict:
+                smooth=False, window=9, polyorder=2, alpha=None) -> dict:
     """Read one raw run at the requested conversions.
 
     Returns the temperatures (K) and dα/dt (1/min) at each conversion, on the
     run's own temperature scale, plus the full conversion and rate columns.
     """
     run = source_run(t_c, weights, beta, w_initial, w_final,
-                     smooth=smooth, window=window, polyorder=polyorder)
+                     smooth=smooth, window=window, polyorder=polyorder, alpha=alpha)
     alpha, dadt = run["alpha"], run["dadt"]
     pts = [(alpha[i], t_c[i] + 273.0, dadt[i])
            for i in range(1, len(alpha)) if dadt[i] is not None]
