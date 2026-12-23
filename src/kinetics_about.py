@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_TITLE = "Kinetic Models"
-APP_VERSION = "2.0.3"
+APP_VERSION = "2.0.4"
 BUILD_DATE = "20 December 2026"
 
 ORCID_URL = "https://orcid.org/0000-0002-3458-3502"
