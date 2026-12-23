@@ -1628,10 +1628,13 @@ class MultiPage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(4)
         trow = QHBoxLayout()
-        self.trend_check = QCheckBox("Trend line")
-        self.trend_check.setToolTip("A least-squares straight line through each method's nine "
-                                    "Ea points, drawn dashed beside them.  It is a summary of "
-                                    "the trend, not a second set of results.")
+        self.trend_check = QCheckBox("Fitted lines")
+        self.trend_check.setToolTip(
+            "Draw each method as one least-squares straight line through its own Ea points "
+            "over the conversions shown.  The markers stay at the per-conversion values, and "
+            "the line's slope is in kJ/mol per unit \u03b1, so it describes the trend of Ea "
+            "and is not itself an activation energy.  Untick to see the points alone.")
+        self.trend_check.setChecked(True)
         self.trend_check.toggled.connect(self._draw_summary)
         trow.addWidget(self.trend_check)
         trow.addStretch(1)
@@ -1646,7 +1649,7 @@ class MultiPage(QWidget):
         return page
 
     def _draw_summary(self):
-        """The Ea-against-conversion chart, with an optional straight trend per method."""
+        """Ea against conversion: the per-conversion points, and a straight fit through each."""
         fig = getattr(self, "summary_fig", None)
         if fig is None or not self.result:
             return
@@ -1655,30 +1658,34 @@ class MultiPage(QWidget):
         keys = ["kas", "fwo", "iterative"] + (["friedman"] if "friedman" in self.result else [])
         labels = {"kas": "KAS", "fwo": "FWO", "iterative": "Iterative", "friedman": "Friedman"}
         colors = {"kas": "#4f46e5", "fwo": "#ef5b5b", "iterative": "#12a594", "friedman": "#e08c12"}
-        trend = bool(getattr(self, "trend_check", None) and self.trend_check.isChecked())
-        trends = []
+        show_fit = bool(getattr(self, "trend_check", None) and self.trend_check.isChecked())
+        fits = []
         for k in keys:
             xs = [r["alpha"] for r in self.result[k]]
             ys = [r["ea_kj"] for r in self.result[k]]
-            ax.plot(xs, ys, "o-", label=labels[k], color=colors[k], markersize=3.5, linewidth=1.3)
-            if trend and len(xs) >= 2:
+            # the points stay exactly where the calculation put them
+            ax.plot(xs, ys, "o", label=labels[k], color=colors[k], markersize=4.0)
+            if show_fit and len(xs) >= 2:
                 slope, intercept, r2 = core.linfit(xs, ys)
                 x0, x1 = min(xs), max(xs)
                 ax.plot([x0, x1], [slope * x0 + intercept, slope * x1 + intercept],
-                        linestyle=(0, (4, 3)), linewidth=1.1, color=colors[k], alpha=0.9)
-                trends.append(f"{labels[k]} {slope:+.1f}")
+                        "-", linewidth=1.5, color=colors[k], alpha=0.95)
+                fits.append((labels[k], colors[k], slope, intercept, r2, x0, x1))
         style_axes(ax, "conversion \u03b1", "Ea (kJ/mol)",
                    "Activation energy against conversion"
                    + ("  (example data, no file loaded)" if self.store.example else ""))
         handles, names = ax.get_legend_handles_labels()
-        if trend and trends:
+        if fits:
             from matplotlib.lines import Line2D
-            handles.append(Line2D([], [], linestyle=(0, (4, 3)), color="#6b7280",
-                                  linewidth=1.1))
-            names.append("dashed: least-squares trend, kJ/mol per \u03b1")
-            ax.text(0.995, 0.02, "   ".join(trends), transform=ax.transAxes,
-                    fontsize=5.9, color="#6b7280", ha="right", va="bottom")
-        ax.legend(handles, names, fontsize=7.2, frameon=False, loc="upper left")
+            handles.append(Line2D([], [], color="#6b7280", linewidth=1.5))
+            names.append("straight: least-squares fit")
+        ax.legend(handles, names, fontsize=7.0, frameon=False, loc="upper left")
+        for i, (name, colour, slope, intercept, r2, x0, x1) in enumerate(fits):
+            ax.text(0.995, 0.045 + 0.055 * (len(fits) - 1 - i),
+                    f"{name}  slope {slope:+.2f} kJ/mol per \u03b1, intercept {intercept:.1f} kJ/mol, "
+                    f"R\u00b2 {r2:.4f}",
+                    transform=ax.transAxes, fontsize=5.4, color=colour,
+                    ha="right", va="bottom")
         fig.tight_layout(pad=1.0)
         try:
             fig.canvas.draw_idle()
