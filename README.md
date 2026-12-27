@@ -1,32 +1,43 @@
-# Kinetic Models v2.0.3 (private build repository)
+# TGA Workbench (private build repository)
 
-Private source and build repository for Kinetic Models v2.0.3, the Windows program
-published at https://github.com/eamgad/eamgad.github.io/releases/tag/kinetic-models-v2.0.3
+Private source and build repository for TGA Workbench, the Windows program for
+thermogravimetric analysis. It runs two analyses, taken from the two Excel workbooks:
 
-This is the v1.14 source with the faults fixed; FIXES.md records each fault and the
-before/after checks. v2.0.2 adds the workbook reader in src/kinetics/workbooks.py and
-bundles openpyxl, which is what reads .xlsx. v2.0.3 regenerates the built-in example
-rows so the four demo runs agree with one another, and labels example data on every
-page, because a failed file load used to leave the example looking like the user's own
-data.
+    Single heating rate   Coats-Redfern, Wanjun et al, Madhusudanan-Krishnan-Ninan
+                          and Tang et al screened over 20 reaction models, with the
+                          thermodynamic parameters at the peak temperature.
 
-    src/kinetics_app.py        the app, with the file loader fixed
-    src/kinetics/core.py       the calculations, with alpha independent of T
+    Multi heating rate    Kissinger-Akahira-Sunose, Flynn-Wall-Ozawa, Friedman and the
+                          iterative isoconversional procedure over a grid of
+                          conversions and heating rates.
+
+Both run offline and read the data from the user's own workbook: csv, txt and every
+xlsx layout the reader accepts. Nothing is invented to stand in for a cell the file
+does not carry.
+
+The program is published from the eamgad.github.io repository, as an exe in its
+releases: https://github.com/eamgad/eamgad.github.io/releases
+
+This repository holds the source. FIXES.md records each fault found and fixed, with
+the before and after checks.
+
+    src/kinetics_app.py        the app
+    src/kinetics/core.py       the calculations
     src/kinetics/workbooks.py  the reader: csv, txt and every xlsx layout it accepts
     src/kinetics_about.py      the About dialog and the version constant
-    src/Kinetic Models.spec    PyInstaller one-file configuration
+    src/TGA Workbench.spec     PyInstaller one-file configuration
     src/KM.pdf                 the lecture PDF bundled into the exe
 
 ## Build
 
 Windows only: PyInstaller does not cross compile. Push to `main`, or run the
-"Build Kinetic Models v2.0.3" workflow by hand. The workflow installs the pinned
+"Build TGA Workbench v2.0.4" workflow by hand. The workflow installs the pinned
 versions, runs
 
-    pyinstaller --noconfirm --clean "Kinetic Models.spec"
+    pyinstaller --noconfirm --clean "TGA Workbench.spec"
 
 in `src`, runs the built exe with `--selftest` and fails unless every line matches
-(the thirteen documented numbers, then the workbook layouts), then uploads
-`dist/Kinetic Models v2.0.exe` as a build artifact.
+(the documented numbers, then the workbook layouts), then uploads
+`dist/TGA Workbench v2.0.exe` as a build artifact.
 
 Keep this repository private. The program is distributed as an exe only.

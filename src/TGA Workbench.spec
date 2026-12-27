@@ -22,7 +22,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='Kinetic Models v2.0',
+    name='TGA Workbench v2.0',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
