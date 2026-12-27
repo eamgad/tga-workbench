@@ -1,4 +1,4 @@
-name: Build Kinetic Models v2.0.4
+name: Build TGA Workbench
 
 on:
   push:
@@ -22,12 +22,12 @@ jobs:
 
       - name: Build the exe with PyInstaller
         working-directory: src
-        run: pyinstaller --noconfirm --clean "Kinetic Models.spec"
+        run: pyinstaller --noconfirm --clean "TGA Workbench.spec"
 
       - name: Self test the built exe
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD 'src\dist\Kinetic Models v2.0.exe'
+          $exe = Join-Path $PWD 'src\dist\TGA Workbench v2.0.exe'
           if (-not (Test-Path $exe)) { Write-Error "exe not found at $exe"; exit 1 }
           "exe size: $((Get-Item $exe).Length) bytes"
           $out = Join-Path $PWD 'selftest.txt'
@@ -124,6 +124,6 @@ jobs:
       - name: Upload the exe
         uses: actions/upload-artifact@v4
         with:
-          name: kinetic-models-v2.0-exe
-          path: src/dist/Kinetic Models v2.0.exe
+          name: tga-workbench-v2.0-exe
+          path: src/dist/TGA Workbench v2.0.exe
           if-no-files-found: error
