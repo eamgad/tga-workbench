@@ -1,5 +1,5 @@
 """
-Kinetic Models: a Windows desktop app for thermal-kinetics analysis.
+TGA Workbench: a Windows desktop app for thermal-kinetics analysis.
 
 Two analyses, taken from the two Excel workbooks:
 
@@ -45,7 +45,9 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QTabWidget,
@@ -59,7 +61,7 @@ from kinetics import core
 from kinetics.workbooks import SourceFileError, read_source_file
 from kinetics_about import AboutDialog
 
-APP_TITLE = "Kinetic Models"
+APP_TITLE = "TGA Workbench"
 
 SHORT_NAME = {
     "Coats and Redfern": "Coats-Redfern",
@@ -453,13 +455,18 @@ class TwoAxisPane(QWidget):
 
     # -- geometry
     def _place(self):
-        x = self.hsplit.sizes()[0] + self.hsplit.handleWidth() // 2
-        if self.vsplit is not None:
-            y = self.vsplit.sizes()[0] + self.vsplit.handleWidth() // 2
-        else:
-            y = self.hsplit.height() - 1
-        self.grip.move(x - self.grip.width() // 2, y - self.grip.height() // 2)
-        self.grip.raise_()
+        try:
+            x = self.hsplit.sizes()[0] + self.hsplit.handleWidth() // 2
+            if self.vsplit is not None:
+                y = self.vsplit.sizes()[0] + self.vsplit.handleWidth() // 2
+            else:
+                y = self.hsplit.height() - 1
+            self.grip.move(x - self.grip.width() // 2, y - self.grip.height() // 2)
+            self.grip.raise_()
+        except RuntimeError:
+            # a result page that has been replaced: its widgets are gone and
+            # there is nothing left to place
+            return
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -655,130 +662,6 @@ def open_with_system_viewer(path):
         return False, f"{type(exc).__name__}: {str(exc).splitlines()[0][:120]}"
 
 
-# --------------------------------------------------------------------------
-# home
-# --------------------------------------------------------------------------
-
-class HomePage(QWidget):
-    def __init__(self, on_single, on_multi, on_source, parent=None):
-        super().__init__(parent)
-        self.setObjectName("page")
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(56, 30, 56, 34)
-        outer.setSpacing(0)
-        outer.addStretch(2)
-
-        title = QLabel('<span style="color:#2f5bd6;">Kinetic</span> '
-                       '<span style="color:#1b1d23;">Models</span>')
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("font-size: 56px; font-weight: 700;")
-        outer.addWidget(title)
-
-        sub = QLabel("Choose the method to start with.")
-        sub.setAlignment(Qt.AlignCenter)
-        sub.setStyleSheet("font-size: 17px; color:#5b6172;")
-        outer.addWidget(sub)
-        outer.addSpacing(44)
-
-        cards = QHBoxLayout()
-        cards.setSpacing(28)
-        cards.addWidget(self._card("Single heating rate", "Start single heating rate calculations.",
-                                   ChipIcon(), on_single))
-        cards.addWidget(self._card("Multi heating rate", "Start multi heating rate calculations.",
-                                   RadialIcon(), on_multi))
-        cards.addWidget(self._card("Source data", "T and W in, α and dα/dt out.",
-                                   RadialIcon(), on_source))
-        outer.addLayout(cards)
-        outer.addSpacing(26)
-
-        pdfrow = QHBoxLayout()
-        pdfrow.setSpacing(10)
-        pdfrow.addStretch(1)
-        self.pdf_btn = QPushButton(f"Open {PDF_NAME}")
-        self.pdf_btn.setObjectName("accent")
-        self.pdf_btn.setCursor(Qt.PointingHandCursor)
-        self.pdf_btn.setToolTip("Open the lecture that comes with the program")
-        self.pdf_btn.clicked.connect(self._open_pdf_clicked)
-        pdfrow.addWidget(self.pdf_btn)
-        self.pdf_folder_btn = QPushButton("Open the folder that holds it")
-        self.pdf_folder_btn.setCursor(Qt.PointingHandCursor)
-        self.pdf_folder_btn.clicked.connect(self._open_pdf_folder_clicked)
-        self.pdf_folder_btn.hide()
-        pdfrow.addWidget(self.pdf_folder_btn)
-        pdfrow.addStretch(1)
-        outer.addLayout(pdfrow)
-
-        self.pdf_status = QLabel("")
-        self.pdf_status.setObjectName("muted")
-        self.pdf_status.setAlignment(Qt.AlignCenter)
-        self.pdf_status.setWordWrap(True)
-        outer.addWidget(self.pdf_status)
-        outer.addStretch(3)
-
-    def _card(self, title, subtitle, icon, handler):
-        frame = card_frame()
-        frame.setMinimumHeight(272)
-        lay = QVBoxLayout(frame)
-        lay.setContentsMargins(30, 28, 30, 26)
-        lay.setSpacing(6)
-        lay.addWidget(icon)
-        lay.addSpacing(26)
-        t = QLabel(title)
-        t.setObjectName("cardtitle")
-        t.setWordWrap(True)
-        lay.addWidget(t)
-        s = QLabel(subtitle)
-        s.setObjectName("cardsub")
-        s.setWordWrap(True)
-        lay.addWidget(s)
-        lay.addStretch(1)
-        btn = QPushButton("START")
-        btn.setObjectName("start")
-        btn.setCursor(Qt.PointingHandCursor)
-        btn.clicked.connect(handler)
-        lay.addWidget(btn)
-        return frame
-
-    # -- the lecture PDF
-    def open_pdf(self):
-        """Open the copy packed inside the program. Returns (ok, message, path)."""
-        path = bundled_file(PDF_NAME)
-        if not os.path.exists(path):
-            self.pdf_folder_btn.show()
-            return (False,
-                    f"{PDF_NAME} is missing from this copy of the program. "
-                    f"You can open the folder that holds the program instead.",
-                    path)
-        ok, detail = open_with_system_viewer(path)
-        if ok:
-            self.pdf_folder_btn.hide()
-            return True, f"Opening {PDF_NAME} in your PDF viewer.", path
-        self.pdf_folder_btn.show()
-        return (False,
-                f"No PDF viewer started for {PDF_NAME}" + (f" ({detail})" if detail else "")
-                + ". You can open the folder that holds it and open it from there.",
-                path)
-
-    def _open_pdf_clicked(self):
-        ok, message, _path = self.open_pdf()
-        self.pdf_status.setText(message)
-
-    def _open_pdf_folder_clicked(self):
-        path = bundled_file(PDF_NAME)
-        folder = os.path.dirname(path) if os.path.exists(path) else program_folder()
-        ok, detail = open_with_system_viewer(folder)
-        if ok:
-            self.pdf_status.setText(f"Opening the folder {folder}.")
-        else:
-            self.pdf_status.setText("The folder could not be opened"
-                                    + (f" ({detail})" if detail else "")
-                                    + f". It is {folder}.")
-
-
-# --------------------------------------------------------------------------
-# single heating rate page
-# --------------------------------------------------------------------------
-
 class SinglePage(QWidget):
     def __init__(self, go_home, store=None, parent=None):
         super().__init__(parent)
@@ -935,7 +818,7 @@ class SinglePage(QWidget):
     def _placeholder(self):
         page = QWidget()
         lay = QVBoxLayout(page)
-        lab = QLabel("Enter the temperature and conversion pairs, then press CALCULATE.")
+        lab = QLabel("Press Run to fit the four integral methods over the 20 reaction models.")
         lab.setObjectName("muted")
         lab.setAlignment(Qt.AlignCenter)
         lay.addWidget(lab)
@@ -1203,13 +1086,10 @@ class SinglePage(QWidget):
         lay.addWidget(pane, 1)
         return page
 
-    def _export(self):
+    def export_csv(self, path):
+        """Write the single result: every model of every method, then the thermodynamic parameters."""
         if not self.result:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Save results", "single_heating_rate_results.csv",
-                                              "CSV files (*.csv)")
-        if not path:
-            return
+            raise ValueError("nothing to export: the single heating rate analysis has not run")
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["method", "model", "slope", "intercept", "R2", "Ea_kJ_per_mol", "A_per_min"])
@@ -1221,6 +1101,16 @@ class SinglePage(QWidget):
             w.writerow(["dS_J_per_mol_K", t["ds_j"]])
             w.writerow(["dH_kJ_per_mol", t["dh_kj"]])
             w.writerow(["dG_kJ_per_mol", t["dg_kj"]])
+        return path
+
+    def _export(self):
+        if not self.result:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save results", "single_heating_rate_results.csv",
+                                              "CSV files (*.csv)")
+        if not path:
+            return
+        self.export_csv(path)
         QMessageBox.information(self, APP_TITLE, f"Saved to\n{path}")
 
 
@@ -1484,7 +1374,8 @@ class MultiPage(QWidget):
     def _placeholder(self):
         page = QWidget()
         lay = QVBoxLayout(page)
-        lab = QLabel("Enter the temperature of each conversion at each heating rate, then press CALCULATE.")
+        lab = QLabel("Press Run to compute KAS, FWO, Friedman and the iterative procedure\n"
+                     "at every conversion, from every loaded run.")
         lab.setObjectName("muted")
         lab.setAlignment(Qt.AlignCenter)
         lab.setWordWrap(True)
@@ -1648,9 +1539,11 @@ class MultiPage(QWidget):
         lay.addWidget(pane, 1)
         return page
 
-    def _draw_summary(self):
+    def _draw_summary(self, fig=None):
         """Ea against conversion: the per-conversion points, and a straight fit through each."""
-        fig = getattr(self, "summary_fig", None)
+        if not hasattr(fig, "add_subplot"):
+            # also called from the checkbox, which passes its own state
+            fig = getattr(self, "summary_fig", None)
         if fig is None or not self.result:
             return
         fig.clear()
@@ -1679,7 +1572,7 @@ class MultiPage(QWidget):
             from matplotlib.lines import Line2D
             handles.append(Line2D([], [], color="#6b7280", linewidth=1.5))
             names.append("straight: least-squares fit")
-        ax.legend(handles, names, fontsize=7.0, frameon=False, loc="upper left")
+        ax.legend(handles, names, fontsize=7.0, frameon=False, loc="upper right")
         for i, (name, colour, slope, intercept, r2, x0, x1) in enumerate(fits):
             ax.text(0.995, 0.045 + 0.055 * (len(fits) - 1 - i),
                     f"{name}  slope {slope:+.2f} kJ/mol per \u03b1, intercept {intercept:.1f} kJ/mol, "
@@ -1866,24 +1759,44 @@ class MultiPage(QWidget):
         bl.addWidget(work)
         return self._method_tab("friedman", "Friedman", extra=box)
 
+    def export_csv(self, path):
+        """Write the multi result: one row per conversion, a column group per method.
+
+        Each method contributes its fitted slope, intercept, R squared and the
+        activation energy that follows from the slope, so the file carries the
+        fit itself and not only its result.  A trailing mean row gives the
+        average Ea over the conversions, the same number the Summary shows.
+        """
+        if not self.result:
+            raise ValueError("nothing to export: the multi heating rate analysis has not run")
+        keys = [k for k in ("kas", "fwo", "iterative", "friedman") if k in self.result]
+        labels = {"kas": "KAS", "fwo": "FWO", "iterative": "Iterative", "friedman": "Friedman"}
+        header = ["alpha"]
+        for k in keys:
+            header += [f"{labels[k]}_slope", f"{labels[k]}_intercept", f"{labels[k]}_R2",
+                       f"{labels[k]}_Ea_kJ_per_mol"]
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(header)
+            for j, row in enumerate(self.result[keys[0]]):
+                line = [f"{row['alpha']:g}"]
+                for k in keys:
+                    r = self.result[k][j]
+                    line += [f"{r['slope']:.6f}", f"{r['intercept']:.6f}",
+                             f"{r['r2']:.6f}", f"{r['ea_kj']:.6f}"]
+                w.writerow(line)
+            w.writerow([])
+            w.writerow(["mean_Ea_kJ_per_mol"] + [f"{self.result[k + '_mean']:.6f}" for k in keys])
+        return path
+
     def _export(self):
         if not self.result:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save results", "single_heating_rate_results.csv",
+        path, _ = QFileDialog.getSaveFileName(self, "Save results", "multi_heating_rate_results.csv",
                                               "CSV files (*.csv)")
         if not path:
             return
-        with open(path, "w", newline="", encoding="utf-8") as fh:
-            w = csv.writer(fh)
-            w.writerow(["method", "model", "slope", "intercept", "R2", "Ea_kJ_per_mol", "A_per_min"])
-            for method in core.METHODS:
-                for m in self.result["methods"][method].models:
-                    w.writerow([method, m.model, m.slope, m.intercept, m.r2, m.ea_kj, m.a_factor])
-            t = self.result["thermo"]
-            w.writerow([])
-            w.writerow(["dS_J_per_mol_K", t["ds_j"]])
-            w.writerow(["dH_kJ_per_mol", t["dh_kj"]])
-            w.writerow(["dG_kJ_per_mol", t["dg_kj"]])
+        self.export_csv(path)
         QMessageBox.information(self, APP_TITLE, f"Saved to\n{path}")
 
 
@@ -2440,17 +2353,24 @@ class SourcePage(QWidget):
             "Data files (*.xlsx *.xlsm *.csv *.txt);;All files (*)")
         if not path:
             return
+        err = self.load_path(path)
+        if err:
+            QMessageBox.warning(self, APP_TITLE, err)
+
+    def load_path(self, path):
+        """Read one file into the runs.  Returns "" on success, else the message."""
         try:
             runs = read_source_file(path)
         except SourceFileError as exc:
-            QMessageBox.warning(self, APP_TITLE, f"Could not read that file:\n\n{exc}")
-            return
+            return f"Could not read that file:\n\n{exc}"
         except Exception as exc:      # noqa: BLE001
-            QMessageBox.warning(self, APP_TITLE, f"Could not read that file:\n\n{exc}")
-            return
+            return f"Could not read that file:\n\n{exc}"
         if not runs:
-            QMessageBox.warning(self, APP_TITLE, "No columns of T and W were found in that file.")
-            return
+            return "No columns of T and W were found in that file."
+        self._adopt(runs)
+        return ""
+
+    def _adopt(self, runs):
         while len(self.runs) < len(runs):
             self.runs.append({"beta": SOURCE_BETAS[len(self.runs) % 4], "rows": [],
                               "alpha": None, "sheet": None})
@@ -2497,75 +2417,11 @@ class SourcePage(QWidget):
 # main window
 # --------------------------------------------------------------------------
 
-class MainWindow(QMainWindow):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle(APP_TITLE)
-        self.resize(1180, 740)
-        self.setMinimumSize(980, 640)
-        self.setStyleSheet(STYLE)
-
-        central = QWidget()
-        root = QVBoxLayout(central)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        bar = QFrame()
-        bar.setObjectName("topbar")
-        bar.setFixedHeight(66)
-        bl = QHBoxLayout(bar)
-        bl.setContentsMargins(26, 0, 18, 0)
-        bl.setSpacing(12)
-        brand = QLabel(APP_TITLE)
-        brand.setObjectName("brand")
-        bl.addWidget(brand)
-        brandsub = QLabel("Thermal-kinetics analysis")
-        brandsub.setObjectName("brandsub")
-        bl.addWidget(brandsub)
-        bl.addStretch(1)
-        about = QPushButton("About")
-        about.setObjectName("aboutbtn")
-        about.setCursor(Qt.PointingHandCursor)
-        about.clicked.connect(self._show_about)
-        bl.addWidget(about)
-        root.addWidget(bar)
-
-        self.stack = QStackedWidget()
-        self.store = SourceStore()
-        self.home = HomePage(self._show_single, self._show_multi, self._show_source)
-        self.single = SinglePage(self._go_home, self.store)
-        self.multi = MultiPage(self._go_home, self.store)
-        self.source = SourcePage(self._go_home, self._show_multi, self._show_single, self.store)
-        self.source.multi_page = self.multi
-        self.source.single_page = self.single
-        self.stack.addWidget(self.home)
-        self.stack.addWidget(self.single)
-        self.stack.addWidget(self.multi)
-        self.stack.addWidget(self.source)
-        root.addWidget(self.stack, 1)
-        self.setCentralWidget(central)
-
-    def _go_home(self):
-        self.stack.setCurrentWidget(self.home)
-
-    def _show_single(self):
-        self.stack.setCurrentWidget(self.single)
-
-    def _show_multi(self):
-        self.stack.setCurrentWidget(self.multi)
-
-    def _show_source(self):
-        self.stack.setCurrentWidget(self.source)
-
-    def _show_about(self):
-        AboutDialog(self).exec()
-
-
 def layouttest(out_dir: str) -> int:
     """Drive every divider to its extremes and record what happens.
 
     Used to check a built program without clicking:
-        "Kinetic Models.exe" --layouttest C:\\path\\out
+        "TGA Workbench.exe" --layouttest C:\\path\\out
     Writes layout.txt and one PNG per extreme beside it.
     """
     import os
@@ -2575,8 +2431,8 @@ def layouttest(out_dir: str) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     os.makedirs(out_dir, exist_ok=True)
-    win = MainWindow()
-    win.resize(980, 640)
+    win = WorkspaceWindow()
+    win.resize(1280, 820)
     win.show()
 
     def pump(n=8):
@@ -2677,38 +2533,35 @@ def layouttest(out_dir: str) -> int:
                 report(pane, f"{name} edge divider to the bottom (no vertical divider)",
                        f"{tag_prefix}-{index}-edge-bottom")
 
-    win.grab().save(os.path.join(out_dir, "home.png"))
-    lines.append(f"home page minimum width needed: {win.home.minimumSizeHint().width()}")
+    win.grab().save(os.path.join(out_dir, "window.png"))
+    lines.append(f"left column width {win.results.parent().widget(0).width()}, "
+                 f"results {win.results.width()}x{win.results.height()}")
 
-    win._show_single()
+    win.analysis_box.setCurrentIndex(0)
     pump()
-    win.single.calculate()
+    win._run()
     pump()
-    lines.append(f"single page: input card hidden={not win.single.input_card.isVisible()}, "
-                 f"tabs {win.single.tabs.width()}x{win.single.tabs.height()}")
-    exercise("single", win.single.tabs, "single")
+    lines.append(f"single: tabs {[win.results.tabText(i) for i in range(win.results.count())]}")
+    exercise("single", win.results, "single")
 
-    win._show_multi()
+    win.analysis_box.setCurrentIndex(1)
     pump()
-    win.multi.calculate()
+    win._run()
     pump()
-    exercise("multi", win.multi.tabs, "multi")
+    lines.append(f"multi: tabs {[win.results.tabText(i) for i in range(win.results.count())]}")
+    exercise("multi", win.results, "multi")
 
-    # the trend line, on and off, on the summary
-    win.multi.tabs.setCurrentIndex(0)
+    # the fitted lines, on and off, on the summary
+    for i in range(win.results.count()):
+        if win.results.tabText(i) == "Summary":
+            win.results.setCurrentIndex(i)
+            break
     pump()
     win.multi.trend_check.setChecked(True)
     pump(15)
     win.grab().save(os.path.join(out_dir, "summary-trend.png"))
     win.multi.trend_check.setChecked(False)
     pump()
-
-    win._show_source()
-    pump()
-    win.grab().save(os.path.join(out_dir, "source.png"))
-    lines.append(f"source page: smooth ticked={win.source.smooth_check.isChecked()}, "
-                 f"window {win.source.window_box.currentText()}, "
-                 f"summary '{win.source.summary.text()}'")
 
     worst = max(voids) if voids else (0, "")
     lines.append(f"empty band: worst {worst[0]} px ({worst[1]}), "
@@ -2722,20 +2575,19 @@ def pdftest(out_dir: str) -> int:
     """Click the lecture button and record what it opened.
 
     Used to check a built program without a person clicking:
-        "Kinetic Models.exe" --pdftest C:\\path\\out
+        "TGA Workbench.exe" --pdftest C:\\path\\out
     Writes pdftest.txt and home-pdf.png beside it.
     """
     from PySide6.QtTest import QTest
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     os.makedirs(out_dir, exist_ok=True)
-    win = MainWindow()
-    win.resize(980, 640)
+    win = WorkspaceWindow()
+    win.resize(1280, 820)
     win.show()
     for _ in range(12):
         app.processEvents()
 
-    home = win.home
     path = bundled_file(PDF_NAME)
     beside = os.path.join(program_folder(), PDF_NAME)
 
@@ -2754,21 +2606,13 @@ def pdftest(out_dir: str) -> int:
                      f"sha256 {digest(beside)}")
     else:
         lines.append(f"no {PDF_NAME} sits beside the program")
-    lines.append(f"button label {home.pdf_btn.text()!r}")
+    lines.append(f"button label {win.lecture_btn.text()!r}")
 
-    QTest.mouseClick(home.pdf_btn, Qt.LeftButton)
+    QTest.mouseClick(win.lecture_btn, Qt.LeftButton)
     for _ in range(12):
         app.processEvents()
-    lines.append(f"message on the page after one click: {home.pdf_status.text()!r}")
-    lines.append(f"'open the folder' button shown: {home.pdf_folder_btn.isVisible()}")
-    win.grab().save(os.path.join(out_dir, "home-pdf.png"))
-
-    if home.pdf_folder_btn.isVisible():
-        QTest.mouseClick(home.pdf_folder_btn, Qt.LeftButton)
-        for _ in range(12):
-            app.processEvents()
-        lines.append(f"message on the page after the folder button: {home.pdf_status.text()!r}")
-        win.grab().save(os.path.join(out_dir, "home-pdf-folder.png"))
+    lines.append(f"status line after one click: {win.status.text()!r}")
+    win.grab().save(os.path.join(out_dir, "window-pdf.png"))
 
     with open(os.path.join(out_dir, "pdftest.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -2779,7 +2623,7 @@ def selftest(out_path: str) -> int:
     """Run the example data through both analyses and write the key numbers.
 
     Used to check a built program without clicking anything:
-        "Kinetic Models.exe" --selftest C:\\path\\out.txt
+        "TGA Workbench.exe" --selftest C:\\path\\out.txt
     """
     single = core.single_rate(EXAMPLE_T_C, EXAMPLE_ALPHA, EXAMPLE_BETA, EXAMPLE_TP)
     multi = core.multi_rate(EXAMPLE_ALPHAS, EXAMPLE_BETAS, EXAMPLE_TEMPS)
@@ -2888,6 +2732,692 @@ def selftest(out_path: str) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------
+# the workspace: source and settings on the left, results in tabs on the right
+# --------------------------------------------------------------------------
+
+STATUS_COLOURS = {"ok": "#374151", "warn": "#92400e", "error": "#b91c1c"}
+
+
+class WorkspaceWindow(QMainWindow):
+    """One window for both analyses.
+
+    The left column holds the source table and the settings that apply to the
+    analysis on show; the right pane holds that analysis's results.  One Run
+    button runs whichever analysis the tabs are showing and one line at the
+    bottom of the window says what happened.  Single heating rate reads the
+    selected run and nothing else; multi heating rate reads every loaded run.
+    The left column states which of the two is in force.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(APP_TITLE)
+        self.resize(1420, 880)
+        self.setMinimumSize(1180, 720)
+        self.setStyleSheet(STYLE)
+
+        self.store = SourceStore()
+        self.source = SourcePage(lambda: None, lambda: None, lambda: None, self.store)
+        self.single = SinglePage(lambda: None, self.store)
+        self.multi = MultiPage(lambda: None, self.store)
+        self.source.single_page = self.single
+        self.source.multi_page = self.multi
+        self._analysis = "single"
+        self._multi_fig = None
+        self._multi_plot_widget = None
+        self._single_fig = None
+        self._single_canvas = None
+        self._single_plot_widget = None
+
+        central = QWidget()
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        bar = QFrame()
+        bar.setObjectName("topbar")
+        bar.setFixedHeight(60)
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(24, 0, 16, 0)
+        bl.setSpacing(12)
+        brand = QLabel(APP_TITLE)
+        brand.setObjectName("brand")
+        bl.addWidget(brand)
+        sub = QLabel("Thermogravimetric analysis")
+        sub.setObjectName("brandsub")
+        bl.addWidget(sub)
+        bl.addStretch(1)
+        self.lecture_btn = QPushButton(f"Lecture notes ({PDF_NAME})")
+        self.lecture_btn.setObjectName("aboutbtn")
+        self.lecture_btn.setCursor(Qt.PointingHandCursor)
+        self.lecture_btn.clicked.connect(self._open_pdf)
+        bl.addWidget(self.lecture_btn)
+        about = QPushButton("About")
+        about.setObjectName("aboutbtn")
+        about.setCursor(Qt.PointingHandCursor)
+        about.clicked.connect(self._show_about)
+        bl.addWidget(about)
+        root.addWidget(bar)
+
+        body = QSplitter(Qt.Horizontal)
+        body.setChildrenCollapsible(False)
+        body.addWidget(self._left_column())
+        body.addWidget(self._results_pane())
+        body.setStretchFactor(0, 0)
+        body.setStretchFactor(1, 1)
+        body.setSizes([408, 1010])
+        root.addWidget(body, 1)
+
+        self.status = QLabel("Ready.")
+        self.status.setObjectName("statusline")
+        self.status.setWordWrap(True)
+        self.status.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.status.setMinimumHeight(self.status.fontMetrics().height() * 2 + 10)
+        root.addWidget(self.status)
+
+        self.setCentralWidget(central)
+        self.source.run_box.currentIndexChanged.connect(lambda *a: self._fill_data())
+        self.source.table.itemChanged.connect(lambda *a: self._fill_data())
+        self._switch_analysis(0)
+        self._fill_data()
+        self._fill_input()
+
+    # ---- the left column -------------------------------------------------
+
+    def _left_column(self):
+        col = QWidget()
+        col.setObjectName("sidecol")
+        outer = QVBoxLayout(col)
+        outer.setContentsMargins(14, 12, 14, 10)
+        outer.setSpacing(7)
+
+        head = QLabel("Analysis")
+        head.setObjectName("h2")
+        outer.addWidget(head)
+        self.analysis_box = QComboBox()
+        self.analysis_box.addItems(["Single heating rate", "Multi heating rate"])
+        self.analysis_box.currentIndexChanged.connect(self._switch_analysis)
+        outer.addWidget(self.analysis_box)
+        self.scope = QLabel("")
+        self.scope.setObjectName("muted")
+        self.scope.setWordWrap(True)
+        outer.addWidget(self.scope)
+
+        src = QLabel("Source data")
+        src.setObjectName("h2")
+        outer.addWidget(src)
+        self.load_btn = QPushButton("Load .xlsx or .csv")
+        self.load_btn.clicked.connect(self._load_file)
+        outer.addWidget(self.load_btn)
+
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(QLabel("Run"))
+        row.addWidget(self.source.run_box, 1)
+        outer.addLayout(row)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(QLabel("\u03b2 (\u00b0C/min)"))
+        row.addWidget(self.source.beta_edit)
+        row.addStretch(1)
+        outer.addLayout(row)
+
+        self.source.table.setMinimumHeight(160)
+        outer.addWidget(self.source.table, 3)
+
+        outer.addWidget(self.source.smooth_check)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(QLabel("window"))
+        row.addWidget(self.source.window_box)
+        row.addSpacing(8)
+        row.addWidget(self.source.fit_check)
+        row.addWidget(self.source.fit_lo)
+        row.addWidget(QLabel("to"))
+        row.addWidget(self.source.fit_hi)
+        row.addStretch(1)
+        outer.addLayout(row)
+        self.source.summary.setWordWrap(True)
+        outer.addWidget(self.source.summary)
+
+        self.single_box = QWidget()
+        sb = QVBoxLayout(self.single_box)
+        sb.setContentsMargins(0, 4, 0, 0)
+        sb.setSpacing(4)
+        t = QLabel("Single heating rate")
+        t.setObjectName("h2")
+        sb.addWidget(t)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(QLabel("Tp (peak)"))
+        row.addWidget(self.single.tp_edit, 1)
+        row.addWidget(self.single.tp_unit)
+        sb.addLayout(row)
+        note = QLabel("Reads the selected run only.")
+        note.setObjectName("muted")
+        sb.addWidget(note)
+        outer.addWidget(self.single_box)
+
+        self.multi_box = QWidget()
+        mb = QVBoxLayout(self.multi_box)
+        mb.setContentsMargins(0, 4, 0, 0)
+        mb.setSpacing(4)
+        t = QLabel("Multi heating rate")
+        t.setObjectName("h2")
+        mb.addWidget(t)
+        mb.addWidget(QLabel("\u03b1 grid"))
+        mb.addWidget(self.multi.alpha_list)
+        mb.addWidget(QLabel("\u03b2 list"))
+        mb.addWidget(self.multi.beta_list)
+        note = QLabel("Reads every loaded run.")
+        note.setObjectName("muted")
+        mb.addWidget(note)
+        outer.addWidget(self.multi_box)
+
+        outer.addStretch(1)
+
+        # a short window scrolls the settings rather than pressing its rows together,
+        # and Run and Export CSV stay where they are
+        scroll = QScrollArea()
+        scroll.setObjectName("sidecol")
+        scroll.setWidget(col)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.NoFrame)
+
+        self.run_btn = QPushButton("Run")
+        self.run_btn.setObjectName("accent")
+        self.run_btn.setMinimumHeight(38)
+        self.run_btn.clicked.connect(self._run)
+        self.export_btn = QPushButton("Export CSV")
+        self.export_btn.setMinimumHeight(30)
+        self.export_btn.setEnabled(False)
+        self.export_btn.setToolTip("Write the result on show to a CSV file.")
+        self.export_btn.clicked.connect(self._export)
+
+        side = QWidget()
+        side.setObjectName("sidecol")
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(0, 0, 0, 8)
+        sl.setSpacing(6)
+        sl.addWidget(scroll, 1)
+        buttons = QWidget()
+        bl2 = QVBoxLayout(buttons)
+        bl2.setContentsMargins(14, 0, 14, 0)
+        bl2.setSpacing(6)
+        bl2.addWidget(self.run_btn)
+        bl2.addWidget(self.export_btn)
+        sl.addWidget(buttons)
+        side.setMinimumWidth(392)
+        side.setMaximumWidth(478)
+        return side
+
+    # ---- the right pane --------------------------------------------------
+
+    def _results_pane(self):
+        self.results = QTabWidget()
+        self.results.setObjectName("results")
+        self.results.setDocumentMode(False)
+
+        self.data_view = QTableWidget(0, 5)
+        self.data_view.setHorizontalHeaderLabels(
+            ["T (\u00b0C)", "W", "\u03b1", "d\u03b1/dt", "in fit"])
+        self.data_view.verticalHeader().setVisible(False)
+        self.data_view.verticalHeader().setDefaultSectionSize(22)
+        self.data_view.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.data_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.data_view.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.data_view.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.data_view.setWordWrap(False)
+        self.data_view.setStyleSheet("QTableWidget { font-size: 13px; }")
+        hh = self.data_view.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.Stretch)
+        hh.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+        self.input_view = QPlainTextEdit()
+        self.input_view.setReadOnly(True)
+        self.input_view.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
+        self.output_view = QPlainTextEdit()
+        self.output_view.setReadOnly(True)
+        self.output_view.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
+        self.output_view.setPlainText("Nothing has been run yet.  Press Run.")
+        return self.results
+
+    def _single_plot(self):
+        if self._single_plot_widget is None:
+            fig, canvas = plot_canvas(320, 220)
+            self._single_fig = fig
+            self._single_canvas = canvas
+            w = QWidget()
+            lay = QVBoxLayout(w)
+            lay.setContentsMargins(10, 10, 10, 10)
+            lay.addWidget(canvas, 1)
+            self._single_plot_widget = w
+        r = self.single.result
+        if r and self._single_fig is not None:
+            self.single._single_plot(self._single_fig, self._single_canvas,
+                                     r["overall_method"], r["overall"].model)
+        return self._single_plot_widget
+
+    def _multi_plot(self):
+        if self._multi_plot_widget is None:
+            fig, canvas = plot_canvas(320, 220)
+            self._multi_fig = fig
+            w = QWidget()
+            lay = QVBoxLayout(w)
+            lay.setContentsMargins(10, 10, 10, 10)
+            lay.addWidget(canvas, 1)
+            self._multi_plot_widget = w
+        if self.multi.result and self._multi_fig is not None:
+            self.multi._draw_summary(fig=self._multi_fig)
+        return self._multi_plot_widget
+
+    def _populate_tabs(self):
+        page = self.single if self._analysis == "single" else self.multi
+        keep = {self.data_view, self.input_view, self.output_view,
+                self._multi_plot_widget, self._single_plot_widget}
+        self.results.blockSignals(True)
+        while self.results.count():
+            w = self.results.widget(0)
+            self.results.removeTab(0)
+            if w is not None and w not in keep:
+                w.setParent(None)
+        self.results.addTab(self.data_view, "Data")
+        self.results.addTab(self.input_view, "Input")
+        self.results.addTab(self.output_view, "Output")
+        items = []
+        while page.tabs.count():
+            text = page.tabs.tabText(0)
+            w = page.tabs.widget(0)
+            page.tabs.removeTab(0)
+            if w is not None:
+                items.append((text, w))
+        for text, w in items:
+            self.results.addTab(w, "Plot" if text == "Results" else text)
+            if text == "Summary":
+                plot = self._single_plot() if self._analysis == "single" else self._multi_plot()
+                self.results.addTab(plot, "Plot")
+        self.results.blockSignals(False)
+        self.results.setCurrentIndex(0)
+
+    # ---- the settings and the run ---------------------------------------
+
+    def _switch_analysis(self, index):
+        self._analysis = "single" if index == 0 else "multi"
+        single_mode = self._analysis == "single"
+        self.single_box.setVisible(single_mode)
+        self.multi_box.setVisible(not single_mode)
+        # multi heating rate reads every run with its own heating rate, so the run
+        # selector and the beta field would be controls that do nothing
+        self.source.run_box.setEnabled(single_mode)
+        self.source.beta_edit.setEnabled(single_mode)
+        self.source.run_box.setToolTip(
+            "" if single_mode else
+            "Multi heating rate reads every loaded run, so there is no run to choose here.")
+        self.source.beta_edit.setToolTip(
+            "" if single_mode else
+            "Multi heating rate uses each run's own heating rate.")
+        n = len(self.store.loaded_runs())
+        if self._analysis == "single":
+            self.scope.setText(
+                "Single heating rate reads the run selected under Source data, and no other "
+                "run, so the results belong to that one heating rate.")
+        else:
+            self.scope.setText(
+                f"Multi heating rate reads every loaded run: {n} run"
+                f"{'' if n == 1 else 's'} with data.  The results are isoconversional, one set "
+                "per conversion, and a single run is not enough.")
+        self._populate_tabs()
+
+    def _set_status(self, text, kind="ok"):
+        self.status.setStyleSheet(f"color: {STATUS_COLOURS.get(kind, STATUS_COLOURS['ok'])};")
+        self.status.setText(text)
+
+    def _load_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open source data", "",
+            "Data files (*.xlsx *.xlsm *.csv *.txt);;All files (*)")
+        if path:
+            self.load_path(path)
+
+    def load_path(self, path):
+        err = self.source.load_path(path)
+        if err:
+            self._set_status("Could not read that file: " + err, "error")
+            return err
+        self._fill_data()
+        self._fill_input()
+        self._switch_analysis(self.analysis_box.currentIndex())
+        n = len(self.store.loaded_runs())
+        self._set_status(f"Loaded {os.path.basename(path)}: {n} run"
+                         f"{'' if n == 1 else 's'} with data.  Press Run.", "warn")
+        return ""
+
+    def _run(self):
+        try:
+            self.source._store_run()
+        except Exception as exc:      # noqa: BLE001
+            self._set_status("Cannot read the source table: " + str(exc), "error")
+            return
+        self.store.touch()
+        page = self.single if self._analysis == "single" else self.multi
+        page.status.setText("")
+        page.status.setStyleSheet("")
+        page.calculate()
+        msg = page.status.text().strip()
+        sheet = page.status.styleSheet()
+        # the pages colour their own label amber for their plain source note as well,
+        # so only a note that actually warns keeps the amber here
+        if "#b91c1c" in sheet:
+            kind = "error"
+        elif "dropped" in msg or "blank" in msg:
+            kind = "warn"
+        else:
+            kind = "ok"
+        if kind == "error":
+            text = msg or "The run did not finish."
+            self.output_view.setPlainText(text)
+            self._set_status(text, "error")
+            return
+        summary = self._result_line(page)
+        if msg and ("dropped" in msg or "blank" in msg):
+            # a note the user has to know about; the rest of the page's text is in Output
+            kind = "warn"
+            summary = summary + "  \u00b7  " + msg.split(":")[0]
+        self._set_status(self._clip(summary), kind)
+        self._fill_data()
+        self._fill_input()
+        self._fill_output()
+        self._populate_tabs()
+        self.export_btn.setEnabled(bool(page.result))
+
+    def _clip(self, text, limit=180):
+        """The status line is two lines: anything longer is cut, with the full text in Output."""
+        text = " ".join(text.split())
+        return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+    def _export(self):
+        page = self.single if self._analysis == "single" else self.multi
+        if not page.result:
+            self._set_status("There is no result to export yet.  Press Run first.", "warn")
+            return
+        default = ("single_heating_rate_results.csv" if self._analysis == "single"
+                   else "multi_heating_rate_results.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Save results", default, "CSV files (*.csv)")
+        if not path:
+            return
+        try:
+            page.export_csv(path)
+        except Exception as exc:      # noqa: BLE001
+            self._set_status("Could not write that file: " + str(exc), "error")
+            return
+        self._set_status(f"Saved {os.path.basename(path)}.", "ok")
+
+    def _result_line(self, page):
+        if self._analysis == "single":
+            r = self.single.result
+            if not r:
+                return "No result."
+            run = self.store.selected() or {"beta": 0.0}
+            best = r["overall"]
+            return (f"single heating rate, run \u03b2 {run['beta']:g} \u00b0C/min: "
+                    f"{len(r.get('used') or [])} points, best {best.model} "
+                    f"R\u00b2 {best.r2:.4f}, Ea {best.ea_kj:.1f} kJ/mol")
+        r = self.multi.result
+        if not r:
+            return "No result."
+        keys = [k for k in ("kas", "fwo", "iterative", "friedman") if k in r]
+        labels = {"kas": "KAS", "fwo": "FWO", "iterative": "Iterative", "friedman": "Friedman"}
+        parts = ", ".join(f"{labels[k]} {r[k + '_mean']:.1f}" for k in keys)
+        return (f"multi heating rate, {len(self.multi.betas)} runs \u00d7 "
+                f"{len(self.multi.alphas)} conversions, mean Ea kJ/mol: {parts}")
+
+    # ---- the three shared views -----------------------------------------
+
+    def _fill_data(self):
+        tv = self.data_view
+        tv.clearContents()
+        run = self.store.selected()
+        if run is None:
+            tv.setRowCount(0)
+            return
+        rows = run["rows"]
+        try:
+            res = core.source_run([r[0] for r in rows], [r[1] for r in rows], run["beta"],
+                                  smooth=self.store.smooth, window=self.store.window,
+                                  alpha=run.get("alpha"))
+        except Exception:      # noqa: BLE001  a half-typed table has no conversion column yet
+            tv.setRowCount(0)
+            return
+        alphas, rates = res["alpha"], res["dadt"]
+        tv.setRowCount(len(rows))
+        for i, (t, w) in enumerate(rows):
+            a = alphas[i]
+            d = rates[i]
+            used = "yes"
+            if self.store.fit_window:
+                used = "yes" if self.store.fit_lo <= a <= self.store.fit_hi else "no"
+            vals = [f"{t:g}", "" if w is None else f"{w:g}", f"{a:.4f}",
+                    "" if d is None else f"{d:.6g}", used]
+            for j, v in enumerate(vals):
+                item = QTableWidgetItem(v)
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter if j in (1, 4)
+                                      else Qt.AlignRight | Qt.AlignVCenter)
+                tv.setItem(i, j, item)
+
+    def _fill_input(self):
+        lines = []
+        run = self.store.selected()
+        runs = self.store.loaded_runs()
+        if self._analysis == "single":
+            lines.append("analysis      single heating rate")
+            if run is None:
+                lines.append("run           none with data")
+            else:
+                lines.append(f"run           {self.store.current + 1} of {len(self.store.runs)}, "
+                             f"\u03b2 {run['beta']:g} \u00b0C/min, {len(run['rows'])} rows")
+            lines.append("runs read     this run only")
+            try:
+                tp = float(self.single.tp_edit.text().replace(",", "."))
+            except ValueError:
+                tp = float("nan")
+            unit = "\u00b0C" if self.single.tp_unit.currentText() == "\u00b0C" else "K"
+            lines.append(f"Tp            {tp:g} {unit}")
+        else:
+            lines.append("analysis      multi heating rate")
+            lines.append("runs read     all loaded runs with data: " + ", ".join(
+                f"\u03b2 {r['beta']:g} ({len(r['rows'])} rows)" for _, r in runs) if runs else
+                "runs read     none")
+            lines.append(f"\u03b1 grid       {self.multi.alpha_list.text().strip()}")
+        lines.append("smoothing     " + ("Savitzky-Golay quadratic, window "
+                                         f"{self.store.window}" if self.store.smooth
+                                         else "off, raw weights"))
+        lines.append("fit window    " + (f"\u03b1 {self.store.fit_lo:g} to {self.store.fit_hi:g}"
+                                         if self.store.fit_window else "off, every row"))
+        lines.append("source        " + ("example data, no file loaded" if self.store.example
+                                         else "the loaded file"))
+        self.input_view.setPlainText("\n".join(lines))
+
+    def _fill_output(self):
+        if self._analysis == "single":
+            self.output_view.setPlainText(self._single_log())
+        else:
+            self.output_view.setPlainText(self._multi_log())
+
+    def _single_log(self):
+        r = self.single.result
+        if not r:
+            return "Nothing has been run yet.  Press Run."
+        out = ["single heating rate", ""]
+        note = " ".join(self.single.status.text().split())
+        if note:
+            out += ["note: " + note, ""]
+        src = getattr(self.single, "source_note", "")
+        if src:
+            out += [src, ""]
+        out.append(f"points fitted  {len(r.get('used') or [])}")
+        best = r["overall"]
+        out.append(f"best model     {best.model}  (method {r.get('overall_method', '')})")
+        out.append(f"               slope {best.slope:.6g}  intercept {best.intercept:.6g}  "
+                   f"R\u00b2 {best.r2:.6f}")
+        out.append(f"               Ea {best.ea_kj:.2f} kJ/mol   A {best.a_factor:.4e} 1/min")
+        out.append("")
+        out.append("best model in each method, by R\u00b2")
+        for method in core.METHODS:
+            models = r["methods"][method].models
+            top = max(models, key=lambda m: m.r2)
+            out.append(f"  {method:<32} {top.model:<4} R\u00b2 {top.r2:.6f}   "
+                       f"Ea {top.ea_kj:8.2f} kJ/mol   A {top.a_factor:.4e}")
+        th = r.get("thermo") or {}
+        out.append("")
+        out.append(f"thermo at Tp {th.get('tp_k', float('nan')):.1f} K: "
+                   f"\u0394S {th.get('ds_j', float('nan')):.2f} J/mol/K   "
+                   f"\u0394H {th.get('dh_kj', float('nan')):.2f} kJ/mol   "
+                   f"\u0394G {th.get('dg_kj', float('nan')):.2f} kJ/mol")
+        return "\n".join(out)
+
+    def _multi_log(self):
+        r = self.multi.result
+        if not r:
+            return "Nothing has been run yet.  Press Run."
+        keys = [k for k in ("kas", "fwo", "iterative", "friedman") if k in r]
+        labels = {"kas": "KAS", "fwo": "FWO", "iterative": "Iterative", "friedman": "Friedman"}
+        out = ["multi heating rate", ""]
+        out.append("heating rates  " + ", ".join(f"{b:g}" for b in self.multi.betas))
+        out.append("conversions    " + ", ".join(f"{a:g}" for a in self.multi.alphas))
+        out.append("")
+        head = f"{'alpha':>6}" + "".join(f"{labels[k]:>12}" for k in keys)
+        out.append(head)
+        for j, row in enumerate(r[keys[0]]):
+            line = f"{row['alpha']:>6.2f}"
+            for k in keys:
+                line += f"{r[k][j]['ea_kj']:>12.2f}"
+            out.append(line)
+        out.append(f"{'mean':>6}" + "".join(f"{r[k + '_mean']:>12.2f}" for k in keys))
+        out.append("")
+        out.append("least-squares fit of Ea against alpha, per method")
+        for k in keys:
+            xs = [row["alpha"] for row in r[k]]
+            ys = [row["ea_kj"] for row in r[k]]
+            if len(xs) < 2:
+                continue
+            slope, intercept, r2 = core.linfit(xs, ys)
+            out.append(f"  {labels[k]:<10} slope {slope:+8.2f} kJ/mol per \u03b1   "
+                       f"intercept {intercept:8.2f} kJ/mol   R\u00b2 {r2:.4f}")
+        return "\n".join(out)
+
+    # ---- the lecture notes and the about dialog --------------------------
+
+    def _open_pdf(self):
+        path = bundled_file(PDF_NAME)
+        if not os.path.exists(path):
+            self._set_status(f"{PDF_NAME} is missing from this copy of the program.  "
+                             f"The folder that holds the program is {program_folder()}.", "warn")
+            return
+        ok, detail = open_with_system_viewer(path)
+        if ok:
+            self._set_status(f"Opening {PDF_NAME} in your PDF viewer.", "ok")
+        else:
+            self._set_status(f"No PDF viewer started for {PDF_NAME}"
+                             + (f" ({detail})" if detail else "")
+                             + f".  The folder that holds it is {program_folder()}.", "warn")
+
+    def _show_about(self):
+        AboutDialog(self).exec()
+
+
+def exporttest(out_dir: str) -> int:
+    """Write both CSV exports from the built program, with no window and no clicking.
+
+    Used to check a built program:
+        "TGA Workbench.exe" --exporttest C:\\path\\out
+    Writes exporttest.txt and the two CSVs beside it, and exits 0 only when the
+    multi file carries one row per conversion with every method's slope,
+    intercept and R squared, and the single file carries every model.
+    """
+    import csv as _csv
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    os.makedirs(out_dir, exist_ok=True)
+    lines, ok = [], True
+    win = WorkspaceWindow()
+
+    def pump(n=8):
+        for _ in range(n):
+            app.processEvents()
+
+    def fail(name, detail=""):
+        nonlocal ok
+        ok = False
+        lines.append(f"FAIL {name}" + (f"  {detail}" if detail else ""))
+
+    def note(name, detail=""):
+        lines.append(f"ok   {name}" + (f"  {detail}" if detail else ""))
+
+    # single heating rate, on the example data the program carries
+    win.analysis_box.setCurrentIndex(0)
+    pump()
+    win._run()
+    pump()
+    single_path = os.path.join(out_dir, "single_heating_rate_results.csv")
+    try:
+        win.single.export_csv(single_path)
+        rows = list(_csv.reader(open(single_path, encoding="utf-8")))
+        models = [r for r in rows[1:] if len(r) == 7 and r[0]]
+        note("single rows", f"{len(models)} model fits")
+        if models and rows[0] != ["method", "model", "slope", "intercept", "R2",
+                                  "Ea_kJ_per_mol", "A_per_min"]:
+            fail("single header", str(rows[0]))
+        if len(models) != 80:
+            fail("single model rows", f"{len(models)} of 80")
+    except Exception as exc:      # noqa: BLE001
+        fail("single export", f"{type(exc).__name__}: {exc}")
+
+    # multi heating rate, on the same example data
+    win.analysis_box.setCurrentIndex(1)
+    pump()
+    win._run()
+    pump()
+    multi_path = os.path.join(out_dir, "multi_heating_rate_results.csv")
+    try:
+        win.multi.export_csv(multi_path)
+        rows = list(_csv.reader(open(multi_path, encoding="utf-8")))
+        head = rows[0]
+        want = ["alpha"] + [f"{m}_{c}" for m in ("KAS", "FWO", "Iterative", "Friedman")
+                            for c in ("slope", "intercept", "R2", "Ea_kJ_per_mol")]
+        data = [r for r in rows[1:] if r and r[0] and r[0] != "mean_Ea_kJ_per_mol"]
+        means = [r for r in rows if r and r[0] == "mean_Ea_kJ_per_mol"]
+        note("multi rows", f"{len(data)} conversions, {len(head)} columns")
+        if head != want:
+            fail("multi header", str(head))
+        if len(data) != len(win.multi.alphas):
+            fail("multi row count", f"{len(data)} of {len(win.multi.alphas)}")
+        for r in data:
+            if len(r) != len(want):
+                fail("multi row width", str(r))
+                break
+            try:
+                [float(v) for v in r]
+            except ValueError:
+                fail("multi row is not numeric", str(r))
+                break
+        if len(means) != 1 or len(means[0]) != 5:
+            fail("multi mean row", str(means))
+        else:
+            note("multi mean", ", ".join(means[0][1:]))
+        first = data[0]
+        note("multi first row", ", ".join(first[:5]))
+    except Exception as exc:      # noqa: BLE001
+        fail("multi export", f"{type(exc).__name__}: {exc}")
+
+    lines.append("export test " + ("passed" if ok else "FAILED"))
+    with open(os.path.join(out_dir, "exporttest.txt"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return 0 if ok else 1
+
+
 def main():
     if "--layouttest" in sys.argv:
         idx = sys.argv.index("--layouttest")
@@ -2897,6 +3427,10 @@ def main():
         idx = sys.argv.index("--pdftest")
         out = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "pdftest"
         sys.exit(pdftest(out))
+    if "--exporttest" in sys.argv:
+        idx = sys.argv.index("--exporttest")
+        out = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "exporttest"
+        sys.exit(exporttest(out))
     if "--selftest" in sys.argv:
         idx = sys.argv.index("--selftest")
         out = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "selftest.txt"
@@ -2907,7 +3441,7 @@ def main():
     font.setFamily("Segoe UI")
     font.setPointSize(11)
     app.setFont(font)
-    window = MainWindow()
+    window = WorkspaceWindow()
     window.show()
     sys.exit(app.exec())
 

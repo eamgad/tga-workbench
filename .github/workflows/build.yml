@@ -1,9 +1,14 @@
-name: Build TGA Workbench
+name: Build TGA Workbench v3.0.0
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -24,10 +29,21 @@ jobs:
         working-directory: src
         run: pyinstaller --noconfirm --clean "TGA Workbench.spec"
 
+      - name: Export test (both CSV writers, headless)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'src\dist\TGA Workbench.exe'
+          $out = Join-Path $PWD 'exporttest'
+          $p = Start-Process -FilePath $exe -ArgumentList '--exporttest', $out -Wait -PassThru
+          "exit code: $($p.ExitCode)"
+          $txt = Join-Path $out 'exporttest.txt'
+          if (Test-Path $txt) { Get-Content $txt }
+          if ($p.ExitCode -ne 0) { Write-Error 'the export test failed'; exit 1 }
+
       - name: Self test the built exe
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD 'src\dist\TGA Workbench v2.0.exe'
+          $exe = Join-Path $PWD 'src\dist\TGA Workbench.exe'
           if (-not (Test-Path $exe)) { Write-Error "exe not found at $exe"; exit 1 }
           "exe size: $((Get-Item $exe).Length) bytes"
           $out = Join-Path $PWD 'selftest.txt'
@@ -124,6 +140,16 @@ jobs:
       - name: Upload the exe
         uses: actions/upload-artifact@v4
         with:
-          name: tga-workbench-v2.0-exe
-          path: src/dist/TGA Workbench v2.0.exe
+          name: tga-workbench-v3.0.0-exe
+          path: src/dist/TGA Workbench.exe
           if-no-files-found: error
+
+      - name: Attach the exe to the release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          gh release upload $tag "src/dist/TGA Workbench.exe#$tag.exe" --clobber
+          gh release view $tag --json assets --jq '.assets[] | "\(.name) \(.size)"'

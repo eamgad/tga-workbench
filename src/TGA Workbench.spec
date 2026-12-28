@@ -22,7 +22,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='TGA Workbench v2.0',
+    name='TGA Workbench',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

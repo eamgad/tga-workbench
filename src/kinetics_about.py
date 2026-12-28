@@ -1,4 +1,4 @@
-"""About dialog for Kinetic Models: program information and the author's CV.
+"""About dialog for TGA Workbench: program information and the author's CV.
 
 The CV text is kept here, in one place, so it is easy to correct.
 Facts come from the author's own CV, supplied 14 December 2026.
@@ -25,9 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-APP_TITLE = "Kinetic Models"
-APP_VERSION = "2.0.4"
-BUILD_DATE = "20 December 2026"
+APP_TITLE = "TGA Workbench"
+APP_VERSION = "3.0.0"
+BUILD_DATE = "27 December 2026"
 
 ORCID_URL = "https://orcid.org/0000-0002-3458-3502"
 ORCID_DISPLAY = "0000-0002-3458-3502"
@@ -256,7 +256,7 @@ class AboutDialog(QDialog):
 
         bl.addWidget(_label("About this program", "sect"))
         bl.addWidget(_label(
-            "Kinetic Models runs the two analyses from your Excel workbooks offline, "
+            "TGA Workbench runs the two analyses from your Excel workbooks offline, "
             "with no internet connection. Single heating rate screens the Coats-Redfern, "
             "Wanjun, Madhusudanan-Krishnan-Ninan and Tang integral methods over 20 "
             "reaction models and adds the thermodynamic parameters. Multi heating rate "
