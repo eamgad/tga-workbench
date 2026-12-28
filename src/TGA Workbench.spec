@@ -1,5 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller spec for TGA Workbench.
 
+The exe carries the version the program itself declares: APP_VERSION in
+kinetics_about.py is read here, so the file is built as "TGA Workbench
+<version>.exe" and a new version needs no edit to this file or the workflow.
+"""
+
+import re
+from pathlib import Path
+
+_about = Path(SPECPATH) / "kinetics_about.py"
+APP_VERSION = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"',
+                        _about.read_text(encoding="utf-8"), re.M).group(1)
+EXE_NAME = f"TGA Workbench {APP_VERSION}"
 
 a = Analysis(
     ['kinetics_app.py'],
@@ -22,7 +35,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='TGA Workbench',
+    name=EXE_NAME,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

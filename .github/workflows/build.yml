@@ -27,12 +27,18 @@ jobs:
 
       - name: Build the exe with PyInstaller
         working-directory: src
-        run: pyinstaller --noconfirm --clean "TGA Workbench.spec"
+        run: |
+          pyinstaller --noconfirm --clean "TGA Workbench.spec"
+          $exe = Get-ChildItem dist -Filter '*.exe' | Select-Object -First 1
+          if (-not $exe) { Write-Error 'no exe was built'; exit 1 }
+          "built $($exe.Name), $($exe.Length) bytes"
+          "EXE_NAME=$($exe.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_PATH=src/dist/$($exe.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Export test (both CSV writers, headless)
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD 'src\dist\TGA Workbench.exe'
+          $exe = Join-Path $PWD "${{ env.EXE_PATH }}"
           $out = Join-Path $PWD 'exporttest'
           $p = Start-Process -FilePath $exe -ArgumentList '--exporttest', $out -Wait -PassThru
           "exit code: $($p.ExitCode)"
@@ -43,7 +49,7 @@ jobs:
       - name: Self test the built exe
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD 'src\dist\TGA Workbench.exe'
+          $exe = Join-Path $PWD "${{ env.EXE_PATH }}"
           if (-not (Test-Path $exe)) { Write-Error "exe not found at $exe"; exit 1 }
           "exe size: $((Get-Item $exe).Length) bytes"
           $out = Join-Path $PWD 'selftest.txt'
@@ -140,8 +146,8 @@ jobs:
       - name: Upload the exe
         uses: actions/upload-artifact@v4
         with:
-          name: tga-workbench-v3.0.0-exe
-          path: src/dist/TGA Workbench.exe
+          name: ${{ env.EXE_NAME }}
+          path: ${{ env.EXE_PATH }}
           if-no-files-found: error
 
       - name: Attach the exe to the release
@@ -151,5 +157,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.event.release.tag_name }}"
-          gh release upload $tag "src/dist/TGA Workbench.exe#$tag.exe" --clobber
+          gh release upload $tag "${{ env.EXE_PATH }}#$tag.exe" --clobber
           gh release view $tag --json assets --jq '.assets[] | "\(.name) \(.size)"'
