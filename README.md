@@ -1,6 +1,6 @@
-# TGA Workbench (private build repository)
+# TGA Workbench
 
-Private source and build repository for TGA Workbench, the Windows program for
+Source and build repository for TGA Workbench, the Windows program for
 thermogravimetric analysis. It runs two analyses, taken from the two Excel workbooks:
 
     Single heating rate   Coats-Redfern, Wanjun et al, Madhusudanan-Krishnan-Ninan
