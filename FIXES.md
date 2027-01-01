@@ -478,3 +478,24 @@ same 77 lines.
 
 The About box also carried a hard-coded build date of 27 December 2026, which
 every build since then repeated. It now says 1 January 2027.
+
+## v3.0.5: getting a chart out, and printing it
+
+Until now the only way out of the program was the Export CSV button: there was
+no print path and no way to save a chart. Two buttons now sit under Run and
+Export CSV.
+
+- Save chart as PNG writes the chart on the tab being looked at, at 300 dpi on a
+  white ground, laid out tightly so nothing is cut off.
+- Print this tab prints one page: a line naming the program, the version, the
+  analysis, the tab and the source file, then the chart, then the numbers that
+  belong to it. On a method tab that is the table beside the chart (all 20 models
+  for a single heating rate method, the conversion table for a multi rate one);
+  on the Plot tab it is the Summary table, so a printed chart never comes out
+  without its numbers.
+
+The CSV export is unchanged and always writes the whole result of the analysis,
+not just the visible tab. Single heating rate: one row per model per method with
+slope, intercept, R2, Ea and A, then the thermodynamic block. Multi heating
+rate: one row per conversion with slope, intercept, R2 and Ea for each method,
+then a mean row.

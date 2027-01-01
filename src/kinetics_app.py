@@ -29,8 +29,9 @@ matplotlib.use("QtAgg")
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import (QColor, QFont, QImage, QKeySequence, QPainter, QPen,
+                           QTextDocument)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -57,9 +58,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+
 from kinetics import core
 from kinetics.workbooks import SourceFileError, read_source_file
 from kinetics_about import AboutDialog
+from kinetics_about import APP_VERSION
 
 APP_TITLE = "TGA Workbench"
 
@@ -3003,6 +3007,16 @@ class WorkspaceWindow(QMainWindow):
         self.export_btn.setEnabled(False)
         self.export_btn.setToolTip("Write the result on show to a CSV file.")
         self.export_btn.clicked.connect(self._export)
+        self.save_chart_btn = QPushButton("Save chart as PNG")
+        self.save_chart_btn.setMinimumHeight(30)
+        self.save_chart_btn.setToolTip("Save the chart on the tab you are looking at as a PNG, "
+                                       "300 dpi, with a white ground.")
+        self.save_chart_btn.clicked.connect(self._save_chart)
+        self.print_btn = QPushButton("Print this tab")
+        self.print_btn.setMinimumHeight(30)
+        self.print_btn.setToolTip("Print the chart on this tab with the numbers that belong to "
+                                  "it: the table beside it, or the summary it comes from.")
+        self.print_btn.clicked.connect(self._print_tab)
 
         side = QWidget()
         side.setObjectName("sidecol")
@@ -3016,6 +3030,11 @@ class WorkspaceWindow(QMainWindow):
         bl2.setSpacing(6)
         bl2.addWidget(self.run_btn)
         bl2.addWidget(self.export_btn)
+        row2 = QHBoxLayout()
+        row2.setSpacing(6)
+        row2.addWidget(self.save_chart_btn, 1)
+        row2.addWidget(self.print_btn, 1)
+        bl2.addLayout(row2)
         sl.addWidget(buttons)
         side.setMinimumWidth(392)
         side.setMaximumWidth(478)
@@ -3148,6 +3167,138 @@ class WorkspaceWindow(QMainWindow):
             text = "Example data, no file loaded.  " + text
         self.scope.setText(text)
         self._populate_tabs()
+
+    # ---- getting a chart and its numbers out of the program
+
+    def _tab_figure(self, index=None):
+        """The chart on this tab, or None when the tab has no chart."""
+        if index is None:
+            index = self.results.currentIndex()
+        page = self.results.widget(index)
+        if page is None:
+            return None
+        for canvas in page.findChildren(FigureCanvasQTAgg):
+            return canvas.figure
+        if index == 0:                       # the Data tab is itself a table
+            return None
+        return None
+
+    def _tab_tables(self, index=None):
+        """(caption, headers, rows) for every table on this tab, as plain text."""
+        if index is None:
+            index = self.results.currentIndex()
+        out = []
+        pages = [index]
+        if self.results.tabText(index) == "Plot":
+            # the summary chart's numbers live on the Summary tab beside it
+            names = [self.results.tabText(i) for i in range(self.results.count())]
+            if "Summary" in names:
+                pages.append(names.index("Summary"))
+        for i in pages:
+            page = self.results.widget(i)
+            if page is None:
+                continue
+            for table in page.findChildren(QTableWidget):
+                if table.rowCount() == 0:
+                    continue
+                headers = []
+                for c in range(table.columnCount()):
+                    item = table.horizontalHeaderItem(c)
+                    headers.append(item.text() if item is not None else "")
+                rows = []
+                for r in range(table.rowCount()):
+                    row = []
+                    for c in range(table.columnCount()):
+                        cell = table.item(r, c)
+                        row.append(cell.text() if cell is not None else "")
+                    rows.append(row)
+                caption = self.results.tabText(i)
+                if len(pages) > 1 and i != index:
+                    caption += " (the numbers behind this chart)"
+                out.append((caption, headers, rows))
+        return out
+
+    def _tab_caption(self):
+        run = self.store.selected()
+        source = ("example data, no file loaded" if self.store.example
+                  else (self._loaded_name or "the loaded file"))
+        bits = [f"{APP_TITLE} {APP_VERSION}",
+                "single heating rate" if self._analysis == "single" else "multi heating rate",
+                self.results.tabText(self.results.currentIndex()),
+                f"source: {source}"]
+        if run is not None and self._analysis == "single":
+            bits.append(f"run \u03b2 {run['beta']:g} \u00b0C/min")
+        return "  \u00b7  ".join(bits)
+
+    def _figure_png(self, fig, dpi=200):
+        """The figure as PNG bytes, on white, sized for a page."""
+        import io as _io
+        buf = _io.BytesIO()
+        fig.savefig(buf, format="png", dpi=dpi, facecolor="#ffffff",
+                    bbox_inches="tight", pad_inches=0.18)
+        return buf.getvalue()
+
+    def _save_chart(self):
+        fig = self._tab_figure()
+        if fig is None:
+            self._set_status("This tab has no chart.  Open a tab with a chart, then save it.",
+                             "warn")
+            return
+        name = "TGA_%s_%s.png" % (
+            "single" if self._analysis == "single" else "multi",
+            "".join(ch if ch.isalnum() else "_" for ch in self.results.tabText(
+                self.results.currentIndex())))
+        path, _ = QFileDialog.getSaveFileName(self, "Save the chart", name, "PNG image (*.png)")
+        if not path:
+            return
+        if not path.lower().endswith(".png"):
+            path += ".png"
+        try:
+            with open(path, "wb") as fh:
+                fh.write(self._figure_png(fig, dpi=300))
+        except Exception as exc:      # noqa: BLE001
+            self._set_status("Could not write that file: " + str(exc), "error")
+            return
+        self._set_status(f"Saved the chart as {os.path.basename(path)} at 300 dpi.", "ok")
+
+    def print_document(self):
+        """The page the Print button prints: the chart, then the numbers with it."""
+        doc = QTextDocument()
+        parts = [f"<h2 style='margin:0 0 2px 0'>{self._tab_caption()}</h2>"]
+        fig = self._tab_figure()
+        if fig is not None:
+            image = QImage.fromData(self._figure_png(fig, dpi=200), "PNG")
+            doc.addResource(QTextDocument.ImageResource, QUrl("chart.png"), image)
+            parts.append("<p style='margin:6px 0 10px 0'>"
+                         "<img src='chart.png' width='660'></p>")
+        for caption, headers, rows in self._tab_tables():
+            parts.append(f"<h3 style='margin:10px 0 4px 0'>{caption}</h3>")
+            parts.append("<table border='1' cellspacing='0' cellpadding='3' "
+                         "style='border-collapse:collapse; font-size:9pt'>")
+            parts.append("<tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr>")
+            for row in rows:
+                parts.append("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>")
+            parts.append("</table>")
+        doc.setHtml("".join(parts))
+        return doc
+
+    def _print_tab(self):
+        if self._tab_figure() is None and not self._tab_tables():
+            self._set_status("There is nothing on this tab to print yet.  Press Run first.",
+                             "warn")
+            return
+        printer = QPrinter(QPrinter.HighResolution)
+        printer.setDocName(f"{APP_TITLE} {APP_VERSION}")
+        dialog = QPrintDialog(printer, self)
+        dialog.setWindowTitle("Print this tab")
+        if dialog.exec() != QPrintDialog.Accepted:
+            return
+        try:
+            self.print_document().print_(printer)
+        except Exception as exc:      # noqa: BLE001
+            self._set_status("Could not print: " + str(exc), "error")
+            return
+        self._set_status("Sent to the printer.", "ok")
 
     def _set_derived_columns(self, on):
         """Show or hide the computed columns of the Data tab.  Display only: the
