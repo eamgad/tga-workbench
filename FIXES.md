@@ -334,3 +334,53 @@ kJ/mol, which is a second sign that the runs are not one single-step reaction.
 The self test now writes this layout (four blocks side by side, text numbers, the
 heating rate in row 1) and reads it back, and prints the four heating rates and
 the four row counts it found.
+
+## v3.0.1: a sheet that cannot be read no longer costs the file
+
+The workbook that was reported has three sheets: "Sheet1" with the four runs side
+by side in A:B, E:F, I:J and M:N, "free model methods" with the same four runs
+worked up (alpha, dalpha/dt and the rest), and "friedman method", an analysis
+table whose temperature column carries the word "None" at row 9. Version 3.0.0
+failed that file in three ways.
+
+1. One unreadable sheet stopped the whole file. The reader raised on "friedman
+   method" and the four good runs in "Sheet1" were never read, so the screen kept
+   the built-in example and looked as if nothing had loaded. Each sheet is now
+   read on its own: a sheet that cannot be read is skipped, named in the note
+   under the table, and every other sheet is still read.
+
+2. Analysis sheets were read as data. "free model methods" holds the same four
+   runs as "Sheet1" with extra columns, and "friedman method" holds a table of
+   results. Reading all of them gave eight runs, two at each heating rate. The
+   first sheet that carries more than one run is now the data table and no other
+   sheet is merged into it, and when a workbook carries both weights and a
+   conversion-only table the weight runs are the data.
+
+3. A block's heating rate was looked for in a window that reached into the
+   neighbouring block. With the four blocks three columns apart the window for
+   block 2 started at column 1, so it read block 1's "beta1 = 5" and the file gave
+   5, 5, 10, 15 instead of 5, 10, 15, 20. The window now starts at the middle of
+   the gap after the previous block.
+
+Read now, the file gives its four runs at 5, 10, 15 and 20 C/min with 49, 50, 47
+and 45 rows, and the note under the table names the sheet it skipped:
+
+    Loaded ...: 4 runs with data.  Press Run.  Skipped a sheet that could not be
+    read: sheet 'friedman method', row 9, column B: 'None' is not a temperature.
+
+The multi heating rate page on those four runs gives the same table v2.0.3 gave
+(KAS 93.45 to 109.12, mean 101.31 kJ/mol; FWO mean 103.59; iterative mean 102.08;
+Friedman mean 112.38), so nothing in the calculation moved.
+
+Two screen faults were fixed with it. The scope line above the results now says
+"Example data, no file loaded." whenever the store still holds the built-in
+example, so the example is never counted as the user's data. A failed load now
+says what is still on screen ("The screen still shows the example data, no file
+loaded." or the last file that loaded) instead of leaving a screen that reads
+like the file had loaded.
+
+The self test writes this layout as fixture 11
+(blocks_three_apart_and_analysis.xlsx: four blocks three columns apart, the
+heating rate in row 1, and an analysis sheet that cannot be read), reads it back,
+and checks the four runs, their rates, their row counts and the skipped sheet's
+message. The self test is now 73 lines, up from 65.

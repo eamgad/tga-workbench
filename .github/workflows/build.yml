@@ -1,4 +1,4 @@
-name: Build TGA Workbench v3.0.0
+name: Build TGA Workbench v3.0.1
 
 on:
   push:
@@ -87,7 +87,7 @@ jobs:
             'v14_iterative_mean_kj=169.625807'
             'v14_friedman_mean_kj=170.580648'
             '--- v2.0.2: workbook layouts ---'
-            'xlsx_layouts=10'
+            'xlsx_layouts=11'
             'xlsx_title_and_blank_rows_runs=1'
             'xlsx_title_and_blank_rows_rows=12'
             'xlsx_title_and_blank_rows_first_tw=160.0,99.00'
@@ -118,6 +118,9 @@ jobs:
             'xlsx_four_runs_side_by_side_runs=4'
             'xlsx_four_runs_side_by_side_rows=12'
             'xlsx_four_runs_side_by_side_first_tw=185.0,99.00'
+            'xlsx_blocks_three_apart_and_analysis_runs=4'
+            'xlsx_blocks_three_apart_and_analysis_rows=10'
+            'xlsx_blocks_three_apart_and_analysis_first_tw=155.0,99.00'
             'xlsx_one_run_per_sheet_betas=5,10,20'
             'xlsx_alpha_column_dadt_second=0.258065'
             'xlsx_alpha_column_from_alpha=True'
@@ -126,6 +129,11 @@ jobs:
             'xlsx_four_blocks_rows=12,12,12,12'
             'xlsx_four_blocks_first_t=185.0,220.0,255.0,290.0'
             'xlsx_bad_cell_message=sheet ''Bad'', row 6, column B: ''n/a'' is not a number. The column is headed ''W (mg)''.'
+            'xlsx_blocks_three_apart_runs=4'
+            'xlsx_blocks_three_apart_betas=5,10,15,20'
+            'xlsx_blocks_three_apart_rows=10,10,10,10'
+            'xlsx_blocks_three_apart_skipped=1'
+            'xlsx_blocks_three_apart_skipped_message=sheet ''friedman method'', row 9, column B: ''None'' is not a number. The column is headed ''α''.'
           )
           if ($lines.Count -ne $expected.Count) {
             Write-Error "the self test printed $($lines.Count) lines, expected $($expected.Count)"

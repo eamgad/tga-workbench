@@ -533,53 +533,86 @@ def read_source_file(path: str) -> list[dict]:
     except Exception as exc:        # noqa: BLE001 - a corrupt or locked file
         raise SourceFileError(f"the workbook could not be opened: {exc}") from exc
 
-    runs: list[dict] = []
-    seen: set = set()
-    sheets_read: list[str] = []
+    by_sheet: list[tuple[str, list[dict]]] = []
+    skipped: list[str] = []
     for ws in wb.worksheets:
-        sheet = _Sheet(ws)
-        found = _find_columns(sheet)
-        if found is None:
+        try:
+            sheet_runs = _runs_in_sheet(_Sheet(ws))
+        except SourceFileError as exc:
+            # one sheet that cannot be read does not stop the file: the sheet is
+            # named in the note and every other sheet is still read
+            skipped.append(str(exc))
             continue
-        header_row, data_row, columns_list = found
-        sheet_runs = 0
-        for i, columns in enumerate(columns_list):
-            # a block runs from the column after the previous block to the column
-            # before the next one, so a heating rate written anywhere in it (even
-            # left of its first T column) is found and the neighbour's is not
-            if i + 1 < len(columns_list):
-                right = min(c for c, _, _ in columns_list[i + 1].values()) - 1
-            else:
-                right = sheet.max_col
-            left = max(1, min(c for c, _, _ in columns.values()) - 4)
-            beta = _beta_from(sheet, header_row, columns, left, right)
-            if beta is None:
-                beta = _beta_from_name(sheet.title)
-            for block in _blocks(sheet, data_row, columns):
-                if block["kind"] == "w":
-                    rows = list(zip(block["temps"], block["values"]))
-                    alpha = None
-                    key = (tuple(round(t, 4) for t in block["temps"]),
-                           tuple(round(v, 4) for v in block["values"]))
-                else:
-                    rows = [(t, None) for t in block["temps"]]
-                    alpha = list(block["values"])
-                    key = (tuple(round(t, 4) for t in block["temps"]),
-                           tuple(round(a, 4) for a in block["values"]))
-                if key in seen:      # the same run copied onto a second sheet
-                    continue
-                seen.add(key)
-                runs.append({"beta": beta, "rows": rows, "alpha": alpha,
-                             "sheet": sheet.title})
-                sheet_runs += 1
         if sheet_runs:
-            sheets_read.append(sheet.title)
+            by_sheet.append((ws.title, sheet_runs))
+
+    # a workbook often carries the data table on one sheet and the same runs again,
+    # worked up, on another, with analysis tables after them.  The first sheet that
+    # holds more than one run is the data table: a second sheet of several runs is
+    # not merged into it, and a single-run sheet beside it is not either
+    multi = [(title, sheet_runs) for title, sheet_runs in by_sheet if len(sheet_runs) >= 2]
+    chosen = multi[:1] if multi else by_sheet
+    runs: list[dict] = []
+    for _title, sheet_runs in chosen:
+        runs.extend(sheet_runs)
+    if any(run["alpha"] is None for run in runs):
+        # the weights are the measurement; a conversion-only table is a result
+        # computed from them, so it is not a second set of runs
+        runs = [run for run in runs if run["alpha"] is None]
+    for run in runs:
+        run["skipped"] = list(skipped)
 
     if runs:
         return runs
-    if sheets_read:
+    if by_sheet:
         return []
+    if skipped:
+        raise SourceFileError("; ".join(skipped))
     raise SourceFileError(_nothing_found(wb, path))
+
+
+def _runs_in_sheet(sheet: _Sheet) -> list[dict]:
+    """Every run in one sheet, each block of columns with its own heating rate."""
+    found = _find_columns(sheet)
+    if found is None:
+        return []
+    header_row, data_row, columns_list = found
+    runs: list[dict] = []
+    seen: set = set()
+    for i, columns in enumerate(columns_list):
+        this_left = min(c for c, _, _ in columns.values())
+        if i + 1 < len(columns_list):
+            right = min(c for c, _, _ in columns_list[i + 1].values()) - 1
+        else:
+            right = sheet.max_col
+        # the heating rate is looked for from the middle of the gap after the
+        # previous block, so a label that belongs to the neighbouring block is
+        # never read as this block's rate
+        if i == 0:
+            left = 1
+        else:
+            prev_right = max(c for c, _, _ in columns_list[i - 1].values())
+            left = (prev_right + this_left) // 2 + 1
+        beta = _beta_from(sheet, header_row, columns, left, right)
+        if beta is None:
+            beta = _beta_from_name(sheet.title)
+        for block in _blocks(sheet, data_row, columns):
+            if block["kind"] == "w":
+                rows = list(zip(block["temps"], block["values"]))
+                alpha = None
+                key = (tuple(round(t, 4) for t in block["temps"]),
+                       tuple(round(v, 4) for v in block["values"]))
+            else:
+                rows = [(t, None) for t in block["temps"]]
+                alpha = list(block["values"])
+                key = (tuple(round(t, 4) for t in block["temps"]),
+                       tuple(round(a, 4) for a in block["values"]))
+            if key in seen:      # the same run written twice in one sheet
+                continue
+            seen.add(key)
+            runs.append({"beta": beta, "rows": rows, "alpha": alpha,
+                         "sheet": sheet.title})
+    return runs
 
 
 def _nothing_found(wb, path: str) -> str:
@@ -765,5 +798,31 @@ def build_layout_fixtures(folder: str) -> list[tuple[str, str]]:
             ws.cell(3 + i, first + 1, f"{w:.2f}")
             ws.cell(3 + i, first + 2, f"{0.05 + 0.07 * i:.3f}")
     save("four_runs_side_by_side.xlsx", wb)
+
+    # 11. the reported workbook: four runs in one sheet with only three columns
+    # between them, the heating rate as a label in row 1 with the number beside
+    # it, and an analysis table on a second sheet that cannot be read as data.
+    # The table must be skipped and named, and the four runs must still be read
+    # with their own rates (5, 10, 15, 20, not 5, 5, 10, 15).
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    for k, beta in enumerate((5, 10, 15, 20)):
+        first = 1 + 4 * k           # A, E, I, M
+        ws.cell(1, first, "\u03b21=")
+        ws.cell(1, first + 1, beta)
+        ws.cell(2, first, "T\u00b0c")
+        ws.cell(2, first + 1, "W")
+        temps, weights = _sample(10, start=155 + 8 * k)
+        for i, (t, w) in enumerate(zip(temps, weights)):
+            ws.cell(3 + i, first, f"{t:.1f}")
+            ws.cell(3 + i, first + 1, f"{w:.2f}")
+    table = wb.create_sheet("friedman method")
+    table["A1"], table["B1"] = "T\u00b0c", "\u03b1"
+    for i in range(11):
+        table.cell(2 + i, 1, round(430.0 + 3.5 * i, 1))
+        table.cell(2 + i, 2, round(0.05 + 0.09 * i, 3))
+    table["B9"] = "None"            # a word where a number belongs
+    save("blocks_three_apart_and_analysis.xlsx", wb)
 
     return made

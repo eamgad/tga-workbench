@@ -1884,6 +1884,8 @@ class SourceStore:
         # True until a file has been read: the rows above are the built-in example,
         # not the user's data, and every note that describes them says so.
         self.example = True
+        # sheets the last file carried that could not be read, named in full
+        self.skipped_sheets: list[str] = []
         self.current = 0
         self.smooth = True
         self.window = 9
@@ -2385,6 +2387,7 @@ class SourcePage(QWidget):
         for i in range(len(runs), len(self.runs)):
             self.runs[i] = {"beta": self.runs[i]["beta"], "rows": [], "alpha": None,
                             "sheet": None}
+        self.store.skipped_sheets = list(runs[0].get("skipped") or []) if runs else []
         self.store.example = False
         self.current = 0
         self._rebuild_run_box()
@@ -2727,6 +2730,20 @@ def selftest(out_path: str) -> int:
     except workbooks.SourceFileError as exc:
         bad_msg = str(exc)
     lines.append(f"xlsx_bad_cell_message={bad_msg}")
+    # the reported layout: four runs three columns apart in one sheet, the heating
+    # rate in row 1, and an analysis table on a second sheet that cannot be read.
+    # The table is named and skipped, and the four runs are read with their own
+    # rates: 5, 10, 15, 20, not the neighbour's.
+    apart = workbooks.read_source_file(
+        os.path.join(tmp, "blocks_three_apart_and_analysis.xlsx"))
+    lines.append(f"xlsx_blocks_three_apart_runs={len(apart)}")
+    lines.append("xlsx_blocks_three_apart_betas="
+                 + ",".join(f"{r['beta']:g}" for r in apart))
+    lines.append("xlsx_blocks_three_apart_rows="
+                 + ",".join(str(len(r['rows'])) for r in apart))
+    lines.append(f"xlsx_blocks_three_apart_skipped={len(apart[0].get('skipped') or [])}")
+    lines.append("xlsx_blocks_three_apart_skipped_message="
+                 + ((apart[0].get("skipped") or [""])[0]))
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0
@@ -2764,6 +2781,7 @@ class WorkspaceWindow(QMainWindow):
         self.source.single_page = self.single
         self.source.multi_page = self.multi
         self._analysis = "single"
+        self._loaded_name = ""
         self._multi_fig = None
         self._multi_plot_widget = None
         self._single_fig = None
@@ -3060,14 +3078,17 @@ class WorkspaceWindow(QMainWindow):
             "Multi heating rate uses each run's own heating rate.")
         n = len(self.store.loaded_runs())
         if self._analysis == "single":
-            self.scope.setText(
-                "Single heating rate reads the run selected under Source data, and no other "
-                "run, so the results belong to that one heating rate.")
+            text = ("Single heating rate reads the run selected under Source data, and no other "
+                    "run, so the results belong to that one heating rate.")
         else:
-            self.scope.setText(
-                f"Multi heating rate reads every loaded run: {n} run"
-                f"{'' if n == 1 else 's'} with data.  The results are isoconversional, one set "
-                "per conversion, and a single run is not enough.")
+            text = (f"Multi heating rate reads every loaded run: {n} run"
+                    f"{'' if n == 1 else 's'} with data.  The results are isoconversional, one set "
+                    "per conversion, and a single run is not enough.")
+        # the line describes what is on screen, so it never counts the example as
+        # if it were the user's file
+        if self.store.example:
+            text = "Example data, no file loaded.  " + text
+        self.scope.setText(text)
         self._populate_tabs()
 
     def _set_status(self, text, kind="ok"):
@@ -3084,14 +3105,24 @@ class WorkspaceWindow(QMainWindow):
     def load_path(self, path):
         err = self.source.load_path(path)
         if err:
-            self._set_status("Could not read that file: " + err, "error")
+            # nothing on screen has changed, so the message says what is still
+            # there: a failed load must not leave a screen that reads like loaded data
+            still = ("the example data, no file loaded" if self.store.example
+                     else f"the last file that loaded, {self._loaded_name}")
+            self._set_status(" ".join(err.split())
+                             + f"  The screen still shows {still}.", "error")
             return err
+        self._loaded_name = os.path.basename(path)
         self._fill_data()
         self._fill_input()
         self._switch_analysis(self.analysis_box.currentIndex())
         n = len(self.store.loaded_runs())
-        self._set_status(f"Loaded {os.path.basename(path)}: {n} run"
-                         f"{'' if n == 1 else 's'} with data.  Press Run.", "warn")
+        text = (f"Loaded {self._loaded_name}: {n} run"
+                f"{'' if n == 1 else 's'} with data.  Press Run.")
+        if self.store.skipped_sheets:
+            text += ("  Skipped a sheet that could not be read: "
+                     + "; ".join(self.store.skipped_sheets))
+        self._set_status(text, "warn")
         return ""
 
     def _run(self):
