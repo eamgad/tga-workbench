@@ -465,3 +465,16 @@ each plot. The plotted points were also large.
 
 Nothing in the data or the calculation changed; the self test prints the same 77
 lines.
+
+## v3.0.5: the profile line in the About box
+
+The Profile paragraph in the About box opened with "Professor and Doctor of
+Physical Chemistry, working on petroleum, refining, petrochemicals, polymers and
+surface-active agents." It now opens with "Physical chemist, working on
+petroleum, refining, petrochemicals, polymers and surface-active agents." The
+rest of the paragraph, the name line above it and the role line under it are
+unchanged. Nothing in the program's behaviour changed; the self test prints the
+same 77 lines.
+
+The About box also carried a hard-coded build date of 27 December 2026, which
+every build since then repeated. It now says 1 January 2027.

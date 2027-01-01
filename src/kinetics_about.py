@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 APP_TITLE = "TGA Workbench"
-APP_VERSION = "3.0.4"
-BUILD_DATE = "27 December 2026"
+APP_VERSION = "3.0.5"
+BUILD_DATE = "1 January 2027"
 
 ORCID_URL = "https://orcid.org/0000-0002-3458-3502"
 ORCID_DISPLAY = "0000-0002-3458-3502"
@@ -39,7 +39,7 @@ AUTHOR_TITLE = "Professor of Petroleum and Petrochemicals"
 AUTHOR_INSTITUTE = "Egyptian Petroleum Research Institute (EPRI), Nasr City, Cairo, Egypt"
 
 PROFILE = (
-    "Professor and Doctor of Physical Chemistry, working on petroleum, refining, "
+    "Physical chemist, working on petroleum, refining, "
     "petrochemicals, polymers and surface-active agents. Long research and industrial "
     "experience in applied physical chemistry: polymer-cement composites, concrete "
     "superplasticizers, computational chemistry and QSPR, and nanoparticle and "
