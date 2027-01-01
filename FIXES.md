@@ -604,3 +604,10 @@ gives T and W a fixed width, and starts them at the left of the pane with the
 header on top, so the grid reads the way a table of data should. The derived
 columns (alpha, dalpha/dt, in fit) keep their widths behind Show derived columns.
 
+## v3.0.10: header band and Run button in the selected tab's colour
+
+The header band and the primary action button now take the colour of the
+selected tab, a pale blue-grey, with dark text. The Run button keeps its place
+as the first action by a darker border and bold weight rather than by a strong
+colour, so the window reads as one family. Chart colours are untouched.
+

@@ -101,12 +101,13 @@ QWidget#page {
     background: #ffffff;
 }
 QFrame#topbar {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #eef0f3, stop:1 #dcdfe5);
-    border: none; border-bottom: 1px solid #cfd3da;
+    /* the header band takes the colour of the selected tab, so the window
+       reads as one family rather than a pale ground with one strong button */
+    background: #c9cfda;
+    border: none; border-bottom: 1px solid #aeb5c2;
 }
 QLabel#brand { color: #1b1d23; font-size: 21px; font-weight: 700; }
-QLabel#brandsub { color: #4b5162; font-size: 13px; }
+QLabel#brandsub { color: #3b4157; font-size: 13px; }
 QPushButton#aboutbtn {
     background: #ffffff; color: #26293a;
     border: 1px solid #c3c8d2;
@@ -146,12 +147,14 @@ QPushButton {
 QPushButton:hover { background: #e2e4f4; }
 QPushButton:disabled { color: #9aa0b0; background: #f1f2f8; border-color: #e6e8f2; }
 QPushButton#accent {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4f46e5, stop:1 #7c3aed);
-    color: #ffffff; border: none; font-weight: 700; font-size: 14px;
+    /* the primary action, in the selected tab's colour: it stays first among
+       the buttons by its border and weight, not by a strong colour */
+    background: #c9cfda; color: #1b1d23;
+    border: 2px solid #8d95a6; border-radius: 9px;
+    padding: 7px 16px; font-weight: 700; font-size: 14px;
 }
-QPushButton#accent:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4338ca, stop:1 #6d28d9);
-}
+QPushButton#accent:hover { background: #bfc6d3; border-color: #7c8598; }
+QPushButton#accent:pressed { background: #b3bac9; border-color: #6f7889; }
 QLineEdit {
     background: #ffffff; border: 1px solid #d9dcea; border-radius: 8px;
     padding: 6px 8px; font-size: 15px; color: #1b1d23;
