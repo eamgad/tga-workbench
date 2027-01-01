@@ -403,3 +403,46 @@ alpha grid, both analyses, the plots and the CSV exports read exactly the values
 they read before: on the reported workbook the multi heating rate page still
 gives KAS 93.45 to 109.12 kJ/mol (mean 101.31), FWO 103.59, iterative 102.08 and
 Friedman 112.38, and the self test prints the same 73 lines.
+
+## v3.0.3: alpha comes from the weights, never from the file
+
+The reported workbook carries alpha and dalpha/dt columns he calculated in the
+sheet himself, beside T and W. Those columns are now ignored: alpha is computed
+from W as (W1 - W)/(W1 - Wf), and dalpha/dt from alpha and the heating rate,
+whether or not the file carries columns for them.
+
+- The reader no longer takes a conversion column from a file. A block of columns
+  is a run when it has T and W; an alpha or dalpha/dt column beside them is
+  named in the note under the table and not read: "Ignored a computed column the
+  file carries, since alpha and dalpha/dt are calculated from W: sheet
+  'Sheet1', column C ('alpha')".
+- A sheet that carries only T and alpha has nothing to compute alpha from, so it
+  is not a run, and a file with no weights anywhere is refused with a message
+  that says why.
+- The Friedman route on the multi heating rate page still offers measured and
+  derived dalpha/dt, but both are formed from the weights now: measured is the
+  dalpha/dt column the program builds from W against time, derived is
+  beta * dalpha/dT from the T(alpha) table. A dalpha/dt column in the file is
+  never used, so a file that carried measured rates gives the W-derived rates
+  instead.
+
+Checked on the reported workbook twice: once as it is, where Sheet1 carries T and
+W only, and once with alpha and dalpha/dt columns added to all four blocks, filled
+with values the weights do not give. The two give exactly the same table:
+
+    alpha  KAS     FWO     iterative  Friedman
+    0.10   93.45   95.93   94.28      108.56
+    0.20   95.78   98.20   96.60      106.48
+    0.30   97.62   100.00  98.42      108.94
+    0.40   99.75   102.07  100.54     112.30
+    0.50   101.53  103.80  102.30     111.86
+    0.60   102.88  105.13  103.65     111.34
+    0.70   104.72  106.92  105.47     115.06
+    0.80   106.90  109.05  107.64     118.35
+    0.90   109.12  111.22  109.85     118.56
+    mean   101.31  103.59  102.08     112.38
+
+and the second run's note names the ignored column. The self test now writes a
+workbook with weights and a deliberately different alpha beside them, checks that
+alpha comes from W and that the file's column is named as ignored, and checks
+that a conversion-only sheet is refused with the reason.

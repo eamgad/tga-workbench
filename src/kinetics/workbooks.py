@@ -237,14 +237,16 @@ class _Sheet:
 
 
 def _find_columns(sheet: _Sheet):
-    """(header_row, data_row, [block, ...]) for the header row that holds T and W or T and alpha.
+    """(header_row, data_row, [block, ...]) for the header row that holds T and W.
 
     A sheet may carry several runs side by side, each its own block of columns,
     which is how the reported workbook is laid out: four runs, each starting
     with its own T column.  Every block is returned in column order, so each run
     is read from its own columns and gets its own heating rate.
 
-    A block is {'t': (col, header, kelvin), 'w': (...), 'a': (...)}.
+    A block is {'t': (col, header, kelvin), 'w': (...), 'a': (...)}.  A block
+    with no W is not a run: alpha and dalpha/dt are computed from the weights, so
+    a conversion column on its own has nothing to compute from and is not read.
     A two-row header is joined, so "Temperature" above "(C)" still reads as one
     column, and merged header cells are seen in every column they cover.
     """
@@ -280,7 +282,7 @@ def _find_columns(sheet: _Sheet):
                 cur[kind] = (col, text, _is_kelvin(text) if kind == "t" else False)
             if cur:
                 blocks.append(cur)
-            blocks = [b for b in blocks if "t" in b and ("w" in b or "a" in b)]
+            blocks = [b for b in blocks if "t" in b and "w" in b]
             if not blocks:
                 continue
             data_row = row + span
@@ -359,28 +361,29 @@ def _beta_from(sheet: _Sheet, header_row: int, columns,
 
 
 def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
-    """Every run in this sheet, reading the columns the header named."""
+    """Every run in this sheet, reading its own T and W columns.
+
+    The weights are the measurement and alpha comes from them, so a conversion
+    column beside them is not read: it is named in the run's "ignored" note.
+    """
     t_col, t_head, kelvin = columns["t"]
-    w_col = columns["w"][0] if "w" in columns else None
-    a_col = columns["a"][0] if "a" in columns else None
-    w_head = columns["w"][1] if "w" in columns else ""
-    a_head = columns["a"][1] if "a" in columns else ""
+    w_col = columns["w"][0]
+    w_head = columns["w"][1]
 
     blocks: list[dict] = []
     temps: list[float] = []
     values: list[float] = []
-    kind = "w" if w_col else "a"
     skip_after_header = 2      # a units row right under the header is not data
     # the column, not the cell, decides what a comma means
     last = min(sheet.max_row, data_row + 400)
     t_policy = _comma_policy([sheet.cell(r, t_col) for r in range(data_row, last + 1)])
     v_policy = _comma_policy(
-        [sheet.cell(r, w_col if kind == "w" else a_col) for r in range(data_row, last + 1)])
+        [sheet.cell(r, w_col) for r in range(data_row, last + 1)])
 
     row = data_row
     while row <= sheet.max_row:
         raw_t = sheet.cell(row, t_col)
-        raw_v = sheet.cell(row, w_col if kind == "w" else a_col)
+        raw_v = sheet.cell(row, w_col)
         t_val = _number_from(raw_t, t_policy)
         v_val = _number_from(raw_v, v_policy)
         empty = (raw_t is None or (isinstance(raw_t, str) and not raw_t.strip())) and \
@@ -401,14 +404,12 @@ def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
                     f"The column is headed '{t_head}'.")
             break
         if v_val is None:
-            if _rows_follow(sheet, row + 1, t_col, w_col if kind == "w" else a_col):
-                head = w_head if kind == "w" else a_head
-                col = w_col if kind == "w" else a_col
+            if _rows_follow(sheet, row + 1, t_col, w_col):
                 raise SourceFileError(
-                    f"sheet '{sheet.title}', row {row}, column {_column_letter(col)}: "
-                    f"'{raw_v}' is not a number. The column is headed '{head}'.")
+                    f"sheet '{sheet.title}', row {row}, column {_column_letter(w_col)}: "
+                    f"'{raw_v}' is not a number. The column is headed '{w_head}'.")
             break
-        if temps and t_val < temps[-1] - 1e-9 and _gap_before(sheet, row, t_col, kind, w_col, a_col):
+        if temps and t_val < temps[-1] - 1e-9 and _gap_before(sheet, row, t_col, w_col):
             # the temperature starts again lower down: a second run in this sheet
             blocks.append({"temps": temps, "values": values})
             temps, values = [], []
@@ -423,7 +424,7 @@ def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
     for block in blocks:
         if len(block["temps"]) < 3:
             continue
-        out.append({"temps": block["temps"], "values": block["values"], "kind": kind})
+        out.append({"temps": block["temps"], "values": block["values"]})
     return out
 
 
@@ -436,7 +437,7 @@ def _rows_follow(sheet: _Sheet, row: int, t_col: int, v_col: int) -> bool:
     return False
 
 
-def _gap_before(sheet: _Sheet, row: int, t_col: int, kind: str, w_col, a_col) -> bool:
+def _gap_before(sheet: _Sheet, row: int, t_col: int, w_col) -> bool:
     """True when a blank row sits between this row and the one above it."""
     above_t = sheet.cell(row - 1, t_col)
     return above_t is None or (isinstance(above_t, str) and not above_t.strip())
@@ -596,50 +597,56 @@ def _runs_in_sheet(sheet: _Sheet) -> list[dict]:
         beta = _beta_from(sheet, header_row, columns, left, right)
         if beta is None:
             beta = _beta_from_name(sheet.title)
+        ignored = []
+        if "a" in columns:
+            # the sheet carries a conversion column of its own; it is not read
+            ignored.append(f"sheet '{sheet.title}', column "
+                           f"{_column_letter(columns['a'][0])} ('{columns['a'][1]}')")
         for block in _blocks(sheet, data_row, columns):
-            if block["kind"] == "w":
-                rows = list(zip(block["temps"], block["values"]))
-                alpha = None
-                key = (tuple(round(t, 4) for t in block["temps"]),
-                       tuple(round(v, 4) for v in block["values"]))
-            else:
-                rows = [(t, None) for t in block["temps"]]
-                alpha = list(block["values"])
-                key = (tuple(round(t, 4) for t in block["temps"]),
-                       tuple(round(a, 4) for a in block["values"]))
+            rows = list(zip(block["temps"], block["values"]))
+            key = (tuple(round(t, 4) for t in block["temps"]),
+                   tuple(round(v, 4) for v in block["values"]))
             if key in seen:      # the same run written twice in one sheet
                 continue
             seen.add(key)
-            runs.append({"beta": beta, "rows": rows, "alpha": alpha,
-                         "sheet": sheet.title})
+            runs.append({"beta": beta, "rows": rows, "alpha": None,
+                         "sheet": sheet.title, "ignored": list(ignored)})
     return runs
 
 
 def _nothing_found(wb, path: str) -> str:
     """The most useful sentence about why no run could be read."""
     names = ", ".join(f"'{ws.title}'" for ws in wb.worksheets[:8])
-    best = None
+    found: dict[str, tuple] = {}
     for ws in wb.worksheets:
         sheet = _Sheet(ws)
         for row in range(1, min(sheet.max_row, HEADER_SCAN_ROWS) + 1):
             for col in range(1, sheet.max_col + 1):
                 value = sheet.cell(row, col)
                 kind = _classify(value) if isinstance(value, str) else None
-                if kind in ("t", "w", "a"):
-                    best = (sheet.title, row, col, value, kind)
-                    break
-            if best:
+                if kind and kind not in found:
+                    found[kind] = (sheet.title, row, col, value, kind)
+            if "w" in found:
                 break
-        if best:
+        if "w" in found:
             break
+    # a weight column would have been read, so name it if there is one; otherwise
+    # the conversion column is the one that could not be used, and that is the
+    # useful thing to say
+    best = found.get("w") or found.get("a") or found.get("t")
     if best:
         title, row, col, value, kind = best
         what = {"t": "temperature", "w": "weight", "a": "conversion"}[kind]
+        extra = ""
+        if kind == "a":
+            extra = ("  This column is a conversion column, and conversion is computed "
+                     "from the weights, so a sheet that carries only T and \u03b1 has "
+                     "nothing to compute it from.")
         return (f"no run was found in this file. The nearest header is in sheet "
                 f"'{title}', row {row}, column {_column_letter(col)} ('{value}'), a "
                 f"{what} column, but the run below it could not be paired: a run needs "
-                f"a temperature column and either a weight column (W, weight, mass) or "
-                f"a conversion column (\u03b1, alpha).")
+                f"a temperature column (T) and a weight column (W, weight, mass)."
+                + extra)
     return (f"no column of T and W (or T and \u03b1) was found in {path}. "
             f"Sheets in the file: {names}.")
 
@@ -756,17 +763,32 @@ def build_layout_fixtures(folder: str) -> list[tuple[str, str]]:
         ws.cell(2 + i, 2, w)
     save("single_run_named_columns.xlsx", wb)
 
-    # 8. a conversion column instead of weights, as the workbook carries it
+    # 8. weights with a conversion column and a rate column beside them, the way
+    # the reported workbook carries the alpha he calculated himself.  The two
+    # computed columns are deliberately not what the weights give: the reader
+    # must use W and leave them alone.
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Sheet 1"
     ws["A1"], ws["B1"] = "\u03b21", 10
-    ws["D2"], ws["E2"], ws["F2"] = "T\u00b0c", "T\u00b0k", "\u03b1"
-    for i, t in enumerate(temps):
+    ws["D2"], ws["E2"], ws["F2"], ws["G2"] = "T\u00b0c", "W", "\u03b1", "d\u03b1/dt"
+    for i, (t, w) in enumerate(zip(temps, weights)):
         ws.cell(3 + i, 4, t)
-        ws.cell(3 + i, 5, round(t + 273.15, 1))
-        ws.cell(3 + i, 6, round(0.05 + 0.08 * i, 3))
-    save("alpha_column.xlsx", wb)
+        ws.cell(3 + i, 5, w)
+        ws.cell(3 + i, 6, round(0.31 + 0.02 * i, 3))     # not the weights' alpha
+        ws.cell(3 + i, 7, round(0.9 + 0.01 * i, 4))      # not the weights' rate
+    save("weights_and_alpha.xlsx", wb)
+
+    # 8b. T and alpha with no weights at all: nothing to compute alpha from, so
+    # the file must be refused with a message that says so
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet 1"
+    ws["A2"], ws["B2"] = "T\u00b0c", "\u03b1"
+    for i, t in enumerate(temps):
+        ws.cell(3 + i, 1, t)
+        ws.cell(3 + i, 2, round(0.05 + 0.08 * i, 3))
+    save("conversion_only.xlsx", wb)
 
     # 9. kelvin only
     wb = openpyxl.Workbook()
@@ -818,10 +840,11 @@ def build_layout_fixtures(folder: str) -> list[tuple[str, str]]:
             ws.cell(3 + i, first, f"{t:.1f}")
             ws.cell(3 + i, first + 1, f"{w:.2f}")
     table = wb.create_sheet("friedman method")
-    table["A1"], table["B1"] = "T\u00b0c", "\u03b1"
+    table["A1"], table["B1"], table["C1"] = "T\u00b0c", "W", "\u03b1"
     for i in range(11):
         table.cell(2 + i, 1, round(430.0 + 3.5 * i, 1))
-        table.cell(2 + i, 2, round(0.05 + 0.09 * i, 3))
+        table.cell(2 + i, 2, round(88.0 - 1.4 * i, 2))
+        table.cell(2 + i, 3, round(0.05 + 0.09 * i, 3))
     table["B9"] = "None"            # a word where a number belongs
     save("blocks_three_apart_and_analysis.xlsx", wb)
 

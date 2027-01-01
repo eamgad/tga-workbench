@@ -1886,6 +1886,8 @@ class SourceStore:
         self.example = True
         # sheets the last file carried that could not be read, named in full
         self.skipped_sheets: list[str] = []
+        # alpha and dalpha/dt columns the last file carried, which were not read
+        self.ignored_columns: list[str] = []
         self.current = 0
         self.smooth = True
         self.window = 9
@@ -2106,7 +2108,8 @@ class SourcePage(QWidget):
         hint = QLabel("Paste two columns, T (\u00b0C) and W, straight from Excel, or load a workbook. "
                       "\u03b1 = (W1 \u2212 W)/(W1 \u2212 Wf) from the first and last weight, and "
                       "d\u03b1/dt = \u0394\u03b1/\u0394t with \u0394t = \u0394T/\u03b2. "
-                      "Both are computed, not typed, and are hidden until you tick the box below.")
+                      "Both are computed, not typed, and are hidden until you tick the box below. "
+                      "A workbook's own \u03b1 or d\u03b1/dt columns are ignored: W is the input.")
         hint.setObjectName("muted")
         hint.setWordWrap(True)
         cv.addWidget(hint)
@@ -2413,6 +2416,7 @@ class SourcePage(QWidget):
             self.runs[i] = {"beta": self.runs[i]["beta"], "rows": [], "alpha": None,
                             "sheet": None}
         self.store.skipped_sheets = list(runs[0].get("skipped") or []) if runs else []
+        self.store.ignored_columns = list(runs[0].get("ignored") or []) if runs else []
         self.store.example = False
         self.current = 0
         self._rebuild_run_box()
@@ -2707,25 +2711,30 @@ def selftest(out_path: str) -> int:
     made = workbooks.build_layout_fixtures(tmp)
     lines += ["--- v2.0.2: workbook layouts ---", f"xlsx_layouts={len(made)}"]
     for name, path in made:
-        runs = workbooks.read_source_file(path)
-        run = runs[0]
         tag = name.replace(".xlsx", "")
+        try:
+            runs = workbooks.read_source_file(path)
+        except workbooks.SourceFileError as exc:
+            lines.append(f"xlsx_{tag}_refused={exc}")
+            continue
+        run = runs[0]
         first_t, first_w = run["rows"][0]
         lines.append(f"xlsx_{tag}_runs={len(runs)}")
         lines.append(f"xlsx_{tag}_rows={len(run['rows'])}")
-        if run["alpha"] is None:
-            lines.append(f"xlsx_{tag}_first_tw={first_t:.1f},{first_w:.2f}")
-        else:
-            lines.append(f"xlsx_{tag}_first_ta={first_t:.1f},{run['alpha'][0]:.3f}")
+        lines.append(f"xlsx_{tag}_first_tw={first_t:.1f},{first_w:.2f}")
     per_sheet = workbooks.read_source_file(os.path.join(tmp, "one_run_per_sheet.xlsx"))
     lines.append("xlsx_one_run_per_sheet_betas="
                  + ",".join(f"{r['beta']:g}" for r in per_sheet))
-    alpha_run = workbooks.read_source_file(os.path.join(tmp, "alpha_column.xlsx"))[0]
-    alpha_res = core.source_run([r[0] for r in alpha_run["rows"]],
-                                [r[1] for r in alpha_run["rows"]], alpha_run["beta"],
-                                alpha=alpha_run["alpha"])
-    lines.append(f"xlsx_alpha_column_dadt_second={alpha_res['dadt'][1]:.6f}")
-    lines.append(f"xlsx_alpha_column_from_alpha={alpha_res['from_alpha']}")
+    # a workbook that carries its own alpha and dalpha/dt beside T and W: both are
+    # ignored, alpha comes from W (the file's alpha starts at 0.31, W gives 0.0)
+    wa = workbooks.read_source_file(os.path.join(tmp, "weights_and_alpha.xlsx"))[0]
+    wa_res = core.source_run([r[0] for r in wa["rows"]], [r[1] for r in wa["rows"]],
+                             wa["beta"], alpha=wa["alpha"])
+    lines.append(f"xlsx_weights_and_alpha_alpha_from_file={wa['alpha'] is not None}")
+    lines.append(f"xlsx_weights_and_alpha_alpha_first={wa_res['alpha'][0]:.4f}")
+    lines.append(f"xlsx_weights_and_alpha_from_alpha={wa_res['from_alpha']}")
+    lines.append(f"xlsx_weights_and_alpha_dadt_second={wa_res['dadt'][1]:.6f}")
+    lines.append("xlsx_weights_and_alpha_ignored=" + (wa.get("ignored") or [""])[0])
     # four runs side by side in one sheet: every block read, each with its own
     # heating rate, and the multi-rate methods run on all four
     four = workbooks.read_source_file(os.path.join(tmp, "four_runs_side_by_side.xlsx"))
@@ -3159,6 +3168,10 @@ class WorkspaceWindow(QMainWindow):
         if self.store.skipped_sheets:
             text += ("  Skipped a sheet that could not be read: "
                      + "; ".join(self.store.skipped_sheets))
+        if self.store.ignored_columns:
+            text += ("  Ignored a computed column the file carries, since alpha and "
+                     "dalpha/dt are calculated from W: "
+                     + "; ".join(self.store.ignored_columns))
         self._set_status(text, "warn")
         return ""
 

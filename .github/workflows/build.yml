@@ -1,4 +1,4 @@
-name: Build TGA Workbench v3.0.2
+name: Build TGA Workbench v3.0.3
 
 on:
   push:
@@ -87,7 +87,7 @@ jobs:
             'v14_iterative_mean_kj=169.625807'
             'v14_friedman_mean_kj=170.580648'
             '--- v2.0.2: workbook layouts ---'
-            'xlsx_layouts=11'
+            'xlsx_layouts=12'
             'xlsx_title_and_blank_rows_runs=1'
             'xlsx_title_and_blank_rows_rows=12'
             'xlsx_title_and_blank_rows_first_tw=160.0,99.00'
@@ -109,9 +109,10 @@ jobs:
             'xlsx_single_run_named_columns_runs=1'
             'xlsx_single_run_named_columns_rows=12'
             'xlsx_single_run_named_columns_first_tw=160.0,99.00'
-            'xlsx_alpha_column_runs=1'
-            'xlsx_alpha_column_rows=12'
-            'xlsx_alpha_column_first_ta=160.0,0.050'
+            'xlsx_weights_and_alpha_runs=1'
+            'xlsx_weights_and_alpha_rows=12'
+            'xlsx_weights_and_alpha_first_tw=160.0,99.00'
+            'xlsx_conversion_only_refused=no run was found in this file. The nearest header is in sheet ''Sheet 1'', row 2, column B (''α''), a conversion column, but the run below it could not be paired: a run needs a temperature column (T) and a weight column (W, weight, mass).  This column is a conversion column, and conversion is computed from the weights, so a sheet that carries only T and α has nothing to compute it from.'
             'xlsx_kelvin_only_runs=1'
             'xlsx_kelvin_only_rows=12'
             'xlsx_kelvin_only_first_tw=160.0,99.00'
@@ -122,8 +123,11 @@ jobs:
             'xlsx_blocks_three_apart_and_analysis_rows=10'
             'xlsx_blocks_three_apart_and_analysis_first_tw=155.0,99.00'
             'xlsx_one_run_per_sheet_betas=5,10,20'
-            'xlsx_alpha_column_dadt_second=0.258065'
-            'xlsx_alpha_column_from_alpha=True'
+            'xlsx_weights_and_alpha_alpha_from_file=False'
+            'xlsx_weights_and_alpha_alpha_first=0.0000'
+            'xlsx_weights_and_alpha_from_alpha=False'
+            'xlsx_weights_and_alpha_dadt_second=0.260119'
+            'xlsx_weights_and_alpha_ignored=sheet ''Sheet 1'', column F (''α'')'
             'xlsx_four_blocks_runs=4'
             'xlsx_four_blocks_betas=5,10,15,20'
             'xlsx_four_blocks_rows=12,12,12,12'
@@ -133,7 +137,7 @@ jobs:
             'xlsx_blocks_three_apart_betas=5,10,15,20'
             'xlsx_blocks_three_apart_rows=10,10,10,10'
             'xlsx_blocks_three_apart_skipped=1'
-            'xlsx_blocks_three_apart_skipped_message=sheet ''friedman method'', row 9, column B: ''None'' is not a number. The column is headed ''α''.'
+            'xlsx_blocks_three_apart_skipped_message=sheet ''friedman method'', row 9, column B: ''None'' is not a number. The column is headed ''W''.'
           )
           if ($lines.Count -ne $expected.Count) {
             Write-Error "the self test printed $($lines.Count) lines, expected $($expected.Count)"
