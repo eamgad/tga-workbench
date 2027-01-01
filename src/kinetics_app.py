@@ -2207,10 +2207,14 @@ class SourcePage(QWidget):
         self.run_box.currentIndexChanged.connect(self._switch_run)
         row.addWidget(self.run_box)
         row.addWidget(QLabel("\u03b2 (\u00b0C/min):"))
-        self.beta_edit = QLineEdit()
-        self.beta_edit.setFixedWidth(70)
-        self.beta_edit.editingFinished.connect(self._beta_changed)
-        row.addWidget(self.beta_edit)
+        # the heating rate is picked from the rates the loaded runs carry, not typed:
+        # choosing one selects that run, the same as the Run list beside it
+        self.beta_box = QComboBox()
+        self.beta_box.setFixedWidth(90)
+        self.beta_box.setToolTip("The heating rates the loaded runs carry.  Choosing one "
+                                 "selects that run, the same as the Run list above.")
+        self.beta_box.currentIndexChanged.connect(self._beta_picked)
+        row.addWidget(self.beta_box)
         add = QPushButton("Add row")
         add.clicked.connect(lambda: self.table.insertRow(self.table.rowCount()))
         row.addWidget(add)
@@ -2285,10 +2289,11 @@ class SourcePage(QWidget):
 
         # the computed columns are shown by default: the Data tab opens with every
         # column it has, not with two of them, and this box takes them away
-        self.show_derived = QCheckBox("Show derived columns")
-        self.show_derived.setToolTip("Show \u03b1 and d\u03b1/dt beside T and W, here and on the "
-                                     "Data tab.  They are computed from T and W either way, and "
-                                     "every analysis uses them whether they are shown or not.")
+        self.show_derived = QCheckBox("Show derived columns on the Data tab")
+        self.show_derived.setToolTip("Show \u03b1 and d\u03b1/dt beside T and W on the Data tab.  "
+                                     "The source table above stays raw, T and W only.  They are "
+                                     "computed from T and W either way, and every analysis uses "
+                                     "them whether they are shown or not.")
         self.show_derived.setChecked(False)
         self.show_derived.toggled.connect(self._derived_toggled)
         cv.addWidget(self.show_derived)
@@ -2322,9 +2327,12 @@ class SourcePage(QWidget):
     # ---- the computed columns
 
     def _set_derived_visible(self, on):
-        """Show or hide \u03b1 and d\u03b1/dt in this table.  Display only."""
+        """This table is the raw source, so it shows T and W and nothing else.
+
+        The computed columns belong to the Data tab, where Show derived columns
+        governs them; they are never shown here."""
         for col in (2, 3):
-            self.table.setColumnHidden(col, not on)
+            self.table.setColumnHidden(col, True)
 
     def _derived_toggled(self, on):
         self._set_derived_visible(on)
@@ -2353,19 +2361,43 @@ class SourcePage(QWidget):
         self.store.touch()
 
 
-    def _beta(self):
-        try:
-            b = _number(self.beta_edit.text())
-        except ValueError:
-            raise ValueError("the heating rate must be a number")
-        if b <= 0:
-            raise ValueError("the heating rate must be positive")
-        return b
+    def _rebuild_beta_box(self):
+        """The rates the loaded runs carry, one entry each, with the run on show selected."""
+        self._updating = True
+        self.beta_box.clear()
+        # only the runs that carry data: an emptied run slot keeps its rate but has
+        # nothing to select, and the analyses do not read it either
+        loaded = [run for _i, run in self.store.loaded_runs()] or list(self.runs)
+        seen = []
+        for run in loaded:
+            b = run["beta"]
+            if all(abs(b - s) > 1e-9 for s in seen):
+                seen.append(b)
+                self.beta_box.addItem(f"{b:g}", b)
+        if self.runs:
+            cur = self.runs[self.current]["beta"]
+            for k in range(self.beta_box.count()):
+                if abs(float(self.beta_box.itemData(k)) - cur) < 1e-9:
+                    self.beta_box.setCurrentIndex(k)
+                    break
+        self._updating = False
 
-    def _beta_changed(self):
-        self.runs[self.current]["beta"] = self._beta()
-        self._rebuild_run_box()
-        self._refresh()
+    def _beta_picked(self, index):
+        """Choosing a heating rate selects the run that carries it."""
+        if self._updating or index < 0:
+            return
+        try:
+            beta = float(self.beta_box.itemData(index))
+        except (TypeError, ValueError):
+            return
+        for i, run in enumerate(self.runs):
+            if abs(run["beta"] - beta) < 1e-9:
+                if i != self.current:
+                    self._store_run()
+                    self.current = i
+                    self._load_run(i)
+                    self._rebuild_run_box()
+                return
 
     def _rebuild_run_box(self):
         self._updating = True
@@ -2375,6 +2407,7 @@ class SourcePage(QWidget):
             self.run_box.addItem(f"Run {i + 1}  \u00b7  \u03b2 = {run['beta']:g}  ({n} rows)")
         self.run_box.setCurrentIndex(self.current)
         self._updating = False
+        self._rebuild_beta_box()
 
     def _switch_run(self, index):
         if self._updating or index < 0:
@@ -2392,7 +2425,6 @@ class SourcePage(QWidget):
     def _load_run(self, index):
         run = self.runs[index]
         self._updating = True
-        self.beta_edit.setText(f"{run['beta']:g}")
         self.table.clearContents()
         self.table.setRowCount(max(len(run["rows"]) + 2, 12))
         for r, (t, w) in enumerate(run["rows"]):
@@ -2401,6 +2433,7 @@ class SourcePage(QWidget):
             # than being filled with a number the file does not contain
             self.table.setItem(r, 1, QTableWidgetItem("" if w is None else f"{w:g}"))
         self._updating = False
+        self._rebuild_beta_box()
         self._refresh()
 
     def _clear_run(self):
@@ -2510,7 +2543,8 @@ class SourcePage(QWidget):
             else:
                 weights = [r[1] for r in rows]
                 given = None
-            res = core.source_run([r[0] for r in rows], weights, self._beta(),
+            res = core.source_run([r[0] for r in rows], weights,
+                                  self.runs[self.current]["beta"],
                                   smooth=smooth, window=window, alpha=given)
             self.last_run = res
             self.store.touch()
@@ -3102,7 +3136,7 @@ class WorkspaceWindow(QMainWindow):
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addWidget(QLabel("\u03b2 (\u00b0C/min)"))
-        row.addWidget(self.source.beta_edit)
+        row.addWidget(self.source.beta_box)
         row.addStretch(1)
         outer.addLayout(row)
 
@@ -3347,11 +3381,11 @@ class WorkspaceWindow(QMainWindow):
         # multi heating rate reads every run with its own heating rate, so the run
         # selector and the beta field would be controls that do nothing
         self.source.run_box.setEnabled(single_mode)
-        self.source.beta_edit.setEnabled(single_mode)
+        self.source.beta_box.setEnabled(single_mode)
         self.source.run_box.setToolTip(
             "" if single_mode else
             "Multi heating rate reads every loaded run, so there is no run to choose here.")
-        self.source.beta_edit.setToolTip(
+        self.source.beta_box.setToolTip(
             "" if single_mode else
             "Multi heating rate uses each run's own heating rate.")
         n = len(self.store.loaded_runs())
@@ -3609,6 +3643,11 @@ class WorkspaceWindow(QMainWindow):
             self.output_view.setPlainText(text)
             self._set_status(text, "error")
             return
+        # the foot line names the run the numbers came from, so it is worth knowing
+        # which run that was: the selection can move afterwards
+        if self._analysis == "single":
+            run = self.store.selected()
+            self._single_beta = None if run is None else run["beta"]
         summary = self._result_line(page)
         if msg and ("dropped" in msg or "blank" in msg):
             # a note the user has to know about; the rest of the page's text is in Output
@@ -3649,8 +3688,10 @@ class WorkspaceWindow(QMainWindow):
             if not r:
                 return "No result."
             run = self.store.selected() or {"beta": 0.0}
+            beta = getattr(self, "_single_beta", None)
+            beta = run["beta"] if beta is None else beta
             best = r["overall"]
-            return (f"single heating rate, run \u03b2 {run['beta']:g} \u00b0C/min: "
+            return (f"single heating rate, run \u03b2 {beta:g} \u00b0C/min: "
                     f"{len(r.get('used') or [])} points, best {best.model} "
                     f"R\u00b2 {best.r2:.4f}, Ea {best.ea_kj:.1f} kJ/mol")
         r = self.multi.result
@@ -3729,6 +3770,14 @@ class WorkspaceWindow(QMainWindow):
     def _fill_data(self):
         tv = self.data_view
         self._data_columns()
+        # a result belongs to the run it was computed from: when the run on show is
+        # another one, the foot line says so instead of reading as if it described it
+        if self._analysis == "single" and self.single.result is not None:
+            run = self.store.selected()
+            was = getattr(self, "_single_beta", None)
+            if run is not None and was is not None and abs(run["beta"] - was) > 1e-9:
+                self._set_status(f"Run \u03b2 {run['beta']:g} \u00b0C/min is on show, not the run "
+                                 f"analysed (\u03b2 {was:g}).  Press Run to analyse it.", "warn")
         if self._analysis == "multi":
             self._fill_data_multi()
             return

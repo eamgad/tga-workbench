@@ -654,3 +654,19 @@ Mahmoud Mousa, Professor of Physical Chemistry, Faculty of Science, Benha
 University, Egypt, for his assistance in the scientific basis of the kinetics of
 thermal decomposition of solids.
 
+## v3.0.15: the source table is raw, and the heating rate is a dropdown
+
+The table under Load .xlsx or .csv shows T and W and nothing else, the columns
+the file carries. alpha and dalpha/dt are computed and belong to the Data tab,
+where Show derived columns governs them; they are no longer shown in the raw
+source table.
+
+The heating rate under the Run list is now a dropdown of the rates the loaded
+runs carry, 5, 10, 15 and 20 on the four-block sheet, and it lists only runs
+with data. Choosing a rate selects that run, and the Run list beside it follows.
+No typing.
+
+The line at the foot of the window now names the run the numbers came from, and
+says so when the run on show is a different one: before, it kept the old numbers
+while reading with the new run's rate.
+
