@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_TITLE = "TGA Workbench"
-APP_VERSION = "3.0.10"
+APP_VERSION = "3.0.11"
 BUILD_DATE = "1 January 2027"
 
 ORCID_URL = "https://orcid.org/0000-0002-3458-3502"
@@ -45,6 +45,12 @@ PROFILE = (
     "superplasticizers, computational chemistry and QSPR, and nanoparticle and "
     "surfactant interactions. Current interests are computational science and "
     "statistical analysis."
+)
+
+# The author's own words, added at his request.
+ACKNOWLEDGEMENT = (
+    "Thanks to Prof. Dr. Mahmoud Mousa for his assistance in the scientific basis "
+    "of the kinetics of thermal decomposition of solids."
 )
 
 QUALIFICATIONS = [
@@ -224,6 +230,9 @@ class AboutDialog(QDialog):
 
         bl.addWidget(_label("Profile", "sect"))
         bl.addWidget(_label(PROFILE))
+
+        bl.addWidget(_label("Acknowledgement", "sect"))
+        bl.addWidget(_label(ACKNOWLEDGEMENT))
 
         bl.addWidget(_label("Qualifications", "sect"))
         bl.addWidget(_block(QUALIFICATIONS))

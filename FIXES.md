@@ -611,3 +611,10 @@ selected tab, a pale blue-grey, with dark text. The Run button keeps its place
 as the first action by a darker border and bold weight rather than by a strong
 colour, so the window reads as one family. Chart colours are untouched.
 
+## v3.0.11: acknowledgement in the About box
+
+The About box carries a new section, Acknowledgement, between Profile and
+Qualifications, in the same style as the other section headings: the author's
+thanks to Prof. Dr. Mahmoud Mousa for his assistance in the scientific basis of
+the kinetics of thermal decomposition of solids.
+
