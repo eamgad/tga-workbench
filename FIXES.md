@@ -647,3 +647,10 @@ unticking it takes those columns away from the Data tab and from the source
 table. Nothing else changes: every analysis reads the same numbers whether the
 columns are on screen or not.
 
+## v3.0.14: the acknowledgement names his position
+
+The Acknowledgement section in the About box now reads: thanks to Prof. Dr.
+Mahmoud Mousa, Professor of Physical Chemistry, Faculty of Science, Benha
+University, Egypt, for his assistance in the scientific basis of the kinetics of
+thermal decomposition of solids.
+

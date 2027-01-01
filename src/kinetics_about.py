@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_TITLE = "TGA Workbench"
-APP_VERSION = "3.0.13"
+APP_VERSION = "3.0.14"
 BUILD_DATE = "1 January 2027"
 
 ORCID_URL = "https://orcid.org/0000-0002-3458-3502"
@@ -49,8 +49,9 @@ PROFILE = (
 
 # The author's own words, added at his request.
 ACKNOWLEDGEMENT = (
-    "Thanks to Prof. Dr. Mahmoud Mousa for his assistance in the scientific basis "
-    "of the kinetics of thermal decomposition of solids."
+    "Thanks to Prof. Dr. Mahmoud Mousa, Professor of Physical Chemistry, Faculty of "
+    "Science, Benha University, Egypt, for his assistance in the scientific basis of "
+    "the kinetics of thermal decomposition of solids."
 )
 
 QUALIFICATIONS = [

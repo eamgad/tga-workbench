@@ -31,14 +31,14 @@ the before and after checks.
 ## Build
 
 Windows only: PyInstaller does not cross compile. Push to `main`, or run the
-"Build TGA Workbench v3.0.13" workflow by hand. The workflow installs the pinned
+"Build TGA Workbench v3.0.14" workflow by hand. The workflow installs the pinned
 versions, runs
 
     pyinstaller --noconfirm --clean "TGA Workbench.spec"
 
 in `src`, runs the built exe with `--selftest` and fails unless every line matches
 (the documented numbers, then the workbook layouts), then uploads
-`dist/TGA Workbench 3.0.13.exe` as a build artifact.
+`dist/TGA Workbench 3.0.14.exe` as a build artifact.
 
 This repository is public. The program is distributed as an exe only, and no
 user's data file is part of it: the self test writes the workbook layouts it
