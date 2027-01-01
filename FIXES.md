@@ -634,3 +634,16 @@ because the tab is a table itself rather than a page holding one.
 The line at the foot of the window follows the analysis on show instead of
 keeping the other one's last result.
 
+## v3.0.13: the Data tab opens with all its columns
+
+The Data tab opens showing every column it has, in both analyses: T and W, then
+alpha, dalpha/dt and the in-fit flag, and in multi heating rate the heating rate
+first. Before, the computed columns were hidden at startup and the switch that
+brings them back was not on the window at all, so the columns could not be
+shown from the program.
+
+Show derived columns now sits under the source table it governs, ticked, and
+unticking it takes those columns away from the Data tab and from the source
+table. Nothing else changes: every analysis reads the same numbers whether the
+columns are on screen or not.
+

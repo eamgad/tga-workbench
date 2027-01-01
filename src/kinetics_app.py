@@ -2283,8 +2283,8 @@ class SourcePage(QWidget):
         hint.setWordWrap(True)
         cv.addWidget(hint)
 
-        # the computed columns are hidden until asked for: what the file carries,
-        # and what the user types, is T and W
+        # the computed columns are shown by default: the Data tab opens with every
+        # column it has, not with two of them, and this box takes them away
         self.show_derived = QCheckBox("Show derived columns")
         self.show_derived.setToolTip("Show \u03b1 and d\u03b1/dt beside T and W, here and on the "
                                      "Data tab.  They are computed from T and W either way, and "
@@ -2312,7 +2312,10 @@ class SourcePage(QWidget):
         foot.setWordWrap(True)
         outer.addWidget(foot)
 
-        self._set_derived_visible(False)
+        # every column on show when the program opens, in this table and on the
+        # Data tab; the box takes them away again
+        self.show_derived.setChecked(True)
+        self._set_derived_visible(True)
         self._rebuild_run_box()
         self._load_run(0)
 
@@ -3103,9 +3106,14 @@ class WorkspaceWindow(QMainWindow):
         row.addStretch(1)
         outer.addLayout(row)
 
-        self.source.table.setMinimumHeight(160)
+        # the table gives way before the controls under it do, so the switches
+        # stay on screen in a short window
+        self.source.table.setMinimumHeight(110)
         outer.addWidget(self.source.table, 3)
 
+        # the switch for the computed columns sits under the table it governs:
+        # the Data tab opens with every column, and this takes them away again
+        outer.addWidget(self.source.show_derived)
         outer.addWidget(self.source.smooth_check)
         row = QHBoxLayout()
         row.setSpacing(6)
