@@ -594,3 +594,13 @@ gradient, with dark text: the band a light grey (#eef0f3 to #dcdfe5) and the
 selected tab (#c9cfda) a shade deeper than the idle tabs (#eef0f7), so the tab
 being looked at still reads at a glance. The charts keep every colour they had;
 the Run button and the About button keep their own look.
+
+## v3.0.9: the Data tab reads from the left
+
+The Data tab stretched its two columns across the whole pane and right-aligned
+the text inside them, so every number sat at the right edge with a wide empty
+band on the left and the header row over on the right. It now numbers its rows,
+gives T and W a fixed width, and starts them at the left of the pane with the
+header on top, so the grid reads the way a table of data should. The derived
+columns (alpha, dalpha/dt, in fit) keep their widths behind Show derived columns.
+

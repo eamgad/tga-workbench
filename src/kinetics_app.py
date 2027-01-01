@@ -3215,7 +3215,9 @@ class WorkspaceWindow(QMainWindow):
         self.data_view = QTableWidget(0, 5)
         self.data_view.setHorizontalHeaderLabels(
             ["T (\u00b0C)", "W", "\u03b1", "d\u03b1/dt", "in fit"])
-        self.data_view.verticalHeader().setVisible(False)
+        # the row numbers stay: a data grid reads from the left, numbered, not as
+        # two columns stretched across the pane and pressed against its right edge
+        self.data_view.verticalHeader().setVisible(True)
         self.data_view.verticalHeader().setDefaultSectionSize(22)
         self.data_view.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.data_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -3228,8 +3230,10 @@ class WorkspaceWindow(QMainWindow):
         for col in (2, 3, 4):
             self.data_view.setColumnHidden(col, True)
         hh = self.data_view.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.Stretch)
-        hh.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        hh.setSectionResizeMode(QHeaderView.Fixed)
+        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for col, width in enumerate((150, 150, 130, 150, 90)):
+            self.data_view.setColumnWidth(col, width)
 
         # the Input tab draws the data it describes: the TGA curve on the left
         # axis and, when the file carries one, the heat-flow curve on the right
@@ -3651,8 +3655,7 @@ class WorkspaceWindow(QMainWindow):
             for j, v in enumerate(vals):
                 item = QTableWidgetItem(v)
                 item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter if j in (1, 4)
-                                      else Qt.AlignRight | Qt.AlignVCenter)
+                item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 tv.setItem(i, j, item)
 
     def _fill_input(self):
