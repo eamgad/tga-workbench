@@ -1182,6 +1182,15 @@ class SinglePage(QWidget):
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(6)
 
+        if method in ("Coats and Redfern", "Wanjun et al"):
+            # the two methods share the ordinate and the slope, so they cannot give
+            # different Ea; saying so on the tab stops the identical columns reading
+            # like a fault
+            same = QLabel("Coats-Redfern and Wanjun et al. share this plot and give the "
+                          "same Ea; they differ only in the pre-exponential factor A.")
+            same.setObjectName("muted")
+            same.setWordWrap(True)
+            lay.addWidget(same)
         caveat = QLabel("Models ranked by R². A high R² shows a good straight line, "
                         "not proof of a mechanism.")
         caveat.setObjectName("muted")
@@ -2544,12 +2553,16 @@ class SourcePage(QWidget):
             self.runs[i] = {"beta": run["beta"] if run["beta"] else kept,
                             "rows": run["rows"],
                             "alpha": run.get("alpha"),
-                            "sheet": run.get("sheet")}
+                            "sheet": run.get("sheet"),
+                            "dsc": run.get("dsc"),
+                            "dsc_header": run.get("dsc_header"),
+                            "dsc_column": run.get("dsc_column")}
         # runs beyond the ones in the file are emptied, so no example rows are
         # left behind looking like part of his data
         for i in range(len(runs), len(self.runs)):
             self.runs[i] = {"beta": self.runs[i]["beta"], "rows": [], "alpha": None,
-                            "sheet": None}
+                            "sheet": None, "dsc": None, "dsc_header": None,
+                            "dsc_column": None}
         self.store.skipped_sheets = list(runs[0].get("skipped") or []) if runs else []
         self.store.ignored_columns = list(runs[0].get("ignored") or []) if runs else []
         self.store.example = False
@@ -3182,9 +3195,25 @@ class WorkspaceWindow(QMainWindow):
         hh.setSectionResizeMode(QHeaderView.Stretch)
         hh.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-        self.input_view = QPlainTextEdit()
-        self.input_view.setReadOnly(True)
-        self.input_view.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
+        # the Input tab draws the data it describes: the TGA curve on the left
+        # axis and, when the file carries one, the heat-flow curve on the right
+        self.input_view = QWidget()
+        self._input_legend_pos = {}
+        self._input_legends = {}
+        input_lay = QVBoxLayout(self.input_view)
+        input_lay.setContentsMargins(8, 8, 8, 8)
+        input_lay.setSpacing(6)
+        self.input_caption = QLabel("")
+        self.input_caption.setObjectName("muted")
+        self.input_caption.setWordWrap(True)
+        input_lay.addWidget(self.input_caption)
+        self._input_fig, self._input_canvas = plot_canvas(420, 250)
+        input_lay.addWidget(self._input_canvas, 1)
+        self.input_text = QPlainTextEdit()
+        self.input_text.setReadOnly(True)
+        self.input_text.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
+        self.input_text.setMaximumHeight(140)
+        input_lay.addWidget(self.input_text)
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         self.output_view.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
@@ -3611,7 +3640,73 @@ class WorkspaceWindow(QMainWindow):
                                          if self.store.fit_window else "off, every row"))
         lines.append("source        " + ("example data, no file loaded" if self.store.example
                                          else "the loaded file"))
-        self.input_view.setPlainText("\n".join(lines))
+        self.input_text.setPlainText("\n".join(lines))
+        self._draw_input_chart()
+
+    def _draw_input_chart(self):
+        """The loaded data as a picture: TGA on the left axis, heat flow on the right."""
+        fig = self._input_fig
+        fig.clear()
+        ax = fig.add_subplot(111)
+        plain_ground(fig, ax)
+        if self._analysis == "single":
+            run = self.store.selected()
+            shown = [run] if run is not None else []
+            title = ("Input data: run %d, \u03b2 %g \u00b0C/min"
+                     % (self.store.current + 1, run["beta"])) if run else "Input data"
+        else:
+            shown = [r for _, r in self.store.loaded_runs()]
+            title = f"Input data: {len(shown)} run" + ("" if len(shown) == 1 else "s")
+        if not shown:
+            self.input_caption.setText("No data loaded: nothing to draw.")
+            ax.text(0.5, 0.5, "no data", ha="center", va="center", transform=ax.transAxes)
+            style_axes(ax, "T (\u00b0C)", "W", title)
+            fit_drawing(fig, ax, pad=0.9)
+            return
+        palette = ["#4f46e5", "#ef5b5b", "#0f9d8f", "#d97706", "#7c3aed", "#2563eb"]
+        heat_runs = [r for r in shown if any(h is not None for h in (r.get("dsc") or []))]
+        right = ax.twinx() if heat_runs else None
+        if right is not None:
+            plain_ground(fig, right)
+        many = len(shown) > 1
+        for i, run in enumerate(shown):
+            colour = palette[i % len(palette)]
+            temps = [t for t, w in run["rows"]]
+            weights = [w for t, w in run["rows"]]
+            ax.plot(temps, weights, "-o", color=colour, markersize=2.2, linewidth=1.1,
+                    markeredgewidth=0,
+                    label=(f"TGA \u03b2 {run['beta']:g}" if many else "TGA (W)"))
+            heats = run.get("dsc") or []
+            points = [(t, h) for (t, w), h in zip(run["rows"], heats) if h is not None]
+            if points and right is not None:
+                right.plot([p[0] for p in points], [p[1] for p in points], "--",
+                           color=colour, linewidth=1.2,
+                           label=(f"DSC \u03b2 {run['beta']:g}" if many else "DSC"))
+        style_axes(ax, "T (\u00b0C)", "W", title)
+        if right is not None:
+            header = heat_runs[0].get("dsc_header") or "heat flow"
+            right.set_ylabel(header, fontsize=9)
+            right.tick_params(labelsize=8)
+            handles, names = ax.get_legend_handles_labels()
+            more_h, more_n = right.get_legend_handles_labels()
+            handles, names = handles + more_h, names + more_n
+        else:
+            handles, names = ax.get_legend_handles_labels()
+        if handles:
+            place_legend(ax, fig, "input", self._input_legend_pos, self._input_legends,
+                         handles, names, fontsize=8.5, default_loc="best")
+        fit_drawing(fig, ax, pad=0.9)
+        if heat_runs:
+            header = heat_runs[0].get("dsc_header")
+            column = heat_runs[0].get("dsc_column")
+            where = f"column {column} ('{header}')" if column else f"'{header}'"
+            self.input_caption.setText(f"Heat flow read from {where}; the right axis carries it.")
+        elif self.store.example:
+            self.input_caption.setText("Example data: no heat-flow column, so the chart "
+                                       "draws the TGA curve alone.")
+        else:
+            self.input_caption.setText("No heat-flow (DSC) column in this file, so the chart "
+                                       "draws the TGA curve alone.")
 
     def _fill_output(self):
         if self._analysis == "single":

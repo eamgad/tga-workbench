@@ -86,6 +86,11 @@ def _classify(header) -> str | None:
         rest = t[1:]
         if any(u in rest for u in ("mg", "g", "%", "gram", "mass")):
             return "w"
+    # heat flow: "DSC", "DSC (mW/mg)", "Heat flow (W/g)", "HF (mW)", "uV"
+    if t.startswith("dsc") or t.startswith("heatflow") or t.startswith("heatfloww"):
+        return "d"
+    if t in {"hf", "hfmw", "hfwg", "uv", "uvmg", "microvolt", "mw", "mwm"}:
+        return "d"
     # conversion: "\u03b1", "alpha", "conversion"
     if t in _ALPHA_WORDS:
         return "a"
@@ -369,10 +374,12 @@ def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
     t_col, t_head, kelvin = columns["t"]
     w_col = columns["w"][0]
     w_head = columns["w"][1]
+    d_col = columns["d"][0] if "d" in columns else None
 
     blocks: list[dict] = []
     temps: list[float] = []
     values: list[float] = []
+    heats: list = []
     skip_after_header = 2      # a units row right under the header is not data
     # the column, not the cell, decides what a comma means
     last = min(sheet.max_row, data_row + 400)
@@ -397,7 +404,7 @@ def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
             continue
         if t_val is None:
             # a label or a footnote: end the run, unless real rows follow it
-            if _rows_follow(sheet, row + 1, t_col, w_col if kind == "w" else a_col):
+            if _rows_follow(sheet, row + 1, t_col, w_col):
                 raise SourceFileError(
                     f"sheet '{sheet.title}', row {row}, column "
                     f"{_column_letter(t_col)}: '{raw_t}' is not a temperature. "
@@ -411,20 +418,22 @@ def _blocks(sheet: _Sheet, data_row: int, columns) -> list[dict]:
             break
         if temps and t_val < temps[-1] - 1e-9 and _gap_before(sheet, row, t_col, w_col):
             # the temperature starts again lower down: a second run in this sheet
-            blocks.append({"temps": temps, "values": values})
-            temps, values = [], []
+            blocks.append({"temps": temps, "values": values, "heats": heats})
+            temps, values, heats = [], [], []
         if kelvin:
             t_val = t_val - 273.15
         temps.append(t_val)
         values.append(v_val)
+        heats.append(_number_from(sheet.cell(row, d_col)) if d_col else None)
         row += 1
     if temps:
-        blocks.append({"temps": temps, "values": values})
+        blocks.append({"temps": temps, "values": values, "heats": heats})
     out = []
     for block in blocks:
         if len(block["temps"]) < 3:
             continue
-        out.append({"temps": block["temps"], "values": block["values"]})
+        out.append({"temps": block["temps"], "values": block["values"],
+                    "heats": block.get("heats") or [None] * len(block["temps"])})
     return out
 
 
@@ -610,7 +619,10 @@ def _runs_in_sheet(sheet: _Sheet) -> list[dict]:
                 continue
             seen.add(key)
             runs.append({"beta": beta, "rows": rows, "alpha": None,
-                         "sheet": sheet.title, "ignored": list(ignored)})
+                         "sheet": sheet.title, "ignored": list(ignored),
+                         "dsc": block.get("heats"),
+                         "dsc_header": columns["d"][1] if "d" in columns else None,
+                         "dsc_column": _column_letter(columns["d"][0]) if "d" in columns else None})
     return runs
 
 
@@ -636,7 +648,8 @@ def _nothing_found(wb, path: str) -> str:
     best = found.get("w") or found.get("a") or found.get("t")
     if best:
         title, row, col, value, kind = best
-        what = {"t": "temperature", "w": "weight", "a": "conversion"}[kind]
+        what = {"t": "temperature", "w": "weight", "a": "conversion",
+                "d": "heat flow"}[kind]
         extra = ""
         if kind == "a":
             extra = ("  This column is a conversion column, and conversion is computed "

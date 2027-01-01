@@ -523,3 +523,31 @@ dragged anywhere on the chart with the mouse.
 
 Nothing in the data or the calculation changed; the self test prints the same 77
 lines.
+
+## v3.0.7: the Input tab draws the data
+
+The Input tab used to be a block of text. It now draws the loaded data: the TGA
+curve (weight against temperature) on the left axis and, when the file carries
+one, the heat-flow curve on the right axis, in one chart. The text summary stays
+under the chart.
+
+- A heat-flow column is read only when its header says so: "DSC", "DSC (mW/mg)",
+  "Heat flow (W/g)", "HF (mW)", "uV" and their spellings. The line above the
+  chart names the column letter and the header that was accepted, so there is no
+  guessing: a column that is not clearly a heat-flow column is not read. A file
+  with no such column says so in one line and the chart draws the TGA curve
+  alone, with no empty right axis.
+- Single heating rate: the run selected under Source data. Multi heating rate:
+  every loaded run, TGA solid and DSC dashed, one colour per run.
+- The chart follows the same rules as the others: plain white ground, small
+  markers, a framed legend he can drag (its place kept for as long as the page is
+  open), and Save chart as PNG and Print this tab work on it.
+- Fixed a latent fault in the reader found while testing: a non-numeric cell in
+  the temperature column at the end of a run, such as a heating-rate label
+  written under the data, raised NameError instead of ending the run cleanly.
+
+The Coats-Redfern and Wanjun tabs also carry the line about the two of them
+sharing the plot and the Ea, and differing only in A.
+
+The Wanjun pre-exponential factor is not in this build: it waits on which peak
+temperature is meant. The self test prints the same 77 lines.
