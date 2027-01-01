@@ -2106,10 +2106,22 @@ class SourcePage(QWidget):
         hint = QLabel("Paste two columns, T (\u00b0C) and W, straight from Excel, or load a workbook. "
                       "\u03b1 = (W1 \u2212 W)/(W1 \u2212 Wf) from the first and last weight, and "
                       "d\u03b1/dt = \u0394\u03b1/\u0394t with \u0394t = \u0394T/\u03b2. "
-                      "The two right-hand columns are computed, not typed.")
+                      "Both are computed, not typed, and are hidden until you tick the box below.")
         hint.setObjectName("muted")
         hint.setWordWrap(True)
         cv.addWidget(hint)
+
+        # the computed columns are hidden until asked for: what the file carries,
+        # and what the user types, is T and W
+        self.show_derived = QCheckBox("Show derived columns")
+        self.show_derived.setToolTip("Show \u03b1 and d\u03b1/dt beside T and W, here and on the "
+                                     "Data tab.  They are computed from T and W either way, and "
+                                     "every analysis uses them whether they are shown or not.")
+        self.show_derived.setChecked(False)
+        self.show_derived.toggled.connect(self._derived_toggled)
+        cv.addWidget(self.show_derived)
+        # the window that holds both tables sets this, so one box drives both
+        self.on_derived_change = None
 
         self.table = PasteTable(24, 4)
         self.table.setHorizontalHeaderLabels(["T (\u00b0C)", "W", "\u03b1", "d\u03b1/dt (1/min)"])
@@ -2128,8 +2140,21 @@ class SourcePage(QWidget):
         foot.setWordWrap(True)
         outer.addWidget(foot)
 
+        self._set_derived_visible(False)
         self._rebuild_run_box()
         self._load_run(0)
+
+    # ---- the computed columns
+
+    def _set_derived_visible(self, on):
+        """Show or hide \u03b1 and d\u03b1/dt in this table.  Display only."""
+        for col in (2, 3):
+            self.table.setColumnHidden(col, not on)
+
+    def _derived_toggled(self, on):
+        self._set_derived_visible(on)
+        if self.on_derived_change is not None:
+            self.on_derived_change(on)
 
     # ---- runs
 
@@ -2776,6 +2801,7 @@ class WorkspaceWindow(QMainWindow):
 
         self.store = SourceStore()
         self.source = SourcePage(lambda: None, lambda: None, lambda: None, self.store)
+        self.source.on_derived_change = self._set_derived_columns
         self.single = SinglePage(lambda: None, self.store)
         self.multi = MultiPage(lambda: None, self.store)
         self.source.single_page = self.single
@@ -2989,6 +3015,10 @@ class WorkspaceWindow(QMainWindow):
         self.data_view.setSelectionMode(QAbstractItemView.SingleSelection)
         self.data_view.setWordWrap(False)
         self.data_view.setStyleSheet("QTableWidget { font-size: 13px; }")
+        # \u03b1, d\u03b1/dt and the in-fit flag are computed, so the tab opens with the
+        # two columns the file actually carries; Show derived columns brings them back
+        for col in (2, 3, 4):
+            self.data_view.setColumnHidden(col, True)
         hh = self.data_view.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.Stretch)
         hh.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -3090,6 +3120,13 @@ class WorkspaceWindow(QMainWindow):
             text = "Example data, no file loaded.  " + text
         self.scope.setText(text)
         self._populate_tabs()
+
+    def _set_derived_columns(self, on):
+        """Show or hide the computed columns of the Data tab.  Display only: the
+        smoothing, the \u03b1 grid, both analyses, the plots and the exports read the
+        same numbers whether the columns are on screen or not."""
+        for col in (2, 3, 4):
+            self.data_view.setColumnHidden(col, not on)
 
     def _set_status(self, text, kind="ok"):
         self.status.setStyleSheet(f"color: {STATUS_COLOURS.get(kind, STATUS_COLOURS['ok'])};")

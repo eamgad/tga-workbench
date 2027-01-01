@@ -384,3 +384,22 @@ The self test writes this layout as fixture 11
 heating rate in row 1, and an analysis sheet that cannot be read), reads it back,
 and checks the four runs, their rates, their row counts and the skipped sheet's
 message. The self test is now 73 lines, up from 65.
+
+## v3.0.2: the Data tab shows the columns the file carries
+
+The Data tab and the small table under Source data both showed T, W, alpha and
+dalpha/dt side by side, which made two computed columns look like columns the
+user supplies or checks. Alpha and dalpha/dt are computed from T and W inside the
+program, so both tables now open with T and W only, and one small checkbox,
+"Show derived columns", brings them back. It is off by default and it drives both
+tables at once.
+
+The "in fit" column at the far right of the Data tab is computed in the same way
+(it says whether a row's conversion lies inside the fit window), so it is hidden
+with them and appears with them.
+
+Nothing else changed. The columns are still computed, and the smoothing, the
+alpha grid, both analyses, the plots and the CSV exports read exactly the values
+they read before: on the reported workbook the multi heating rate page still
+gives KAS 93.45 to 109.12 kJ/mol (mean 101.31), FWO 103.59, iterative 102.08 and
+Friedman 112.38, and the self test prints the same 73 lines.
