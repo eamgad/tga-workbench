@@ -3261,8 +3261,13 @@ class WorkspaceWindow(QMainWindow):
             return
         self._set_status(f"Saved the chart as {os.path.basename(path)} at 300 dpi.", "ok")
 
-    def print_document(self):
-        """The page the Print button prints: the chart, then the numbers with it."""
+    def print_document(self, width_px=500):
+        """The page the Print button prints: the chart, then the numbers with it.
+
+        width_px is the chart width in the document's own units (about 96 to the
+        inch, the width of A4 less its margins), so the page comes out the same
+        whatever the printer resolution is.
+        """
         doc = QTextDocument()
         parts = [f"<h2 style='margin:0 0 2px 0'>{self._tab_caption()}</h2>"]
         fig = self._tab_figure()
@@ -3270,7 +3275,7 @@ class WorkspaceWindow(QMainWindow):
             image = QImage.fromData(self._figure_png(fig, dpi=200), "PNG")
             doc.addResource(QTextDocument.ImageResource, QUrl("chart.png"), image)
             parts.append("<p style='margin:6px 0 10px 0'>"
-                         "<img src='chart.png' width='660'></p>")
+                         f"<img src='chart.png' width='{int(width_px * 0.96)}'></p>")
         for caption, headers, rows in self._tab_tables():
             parts.append(f"<h3 style='margin:10px 0 4px 0'>{caption}</h3>")
             parts.append("<table border='1' cellspacing='0' cellpadding='3' "
