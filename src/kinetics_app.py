@@ -3362,10 +3362,22 @@ class WorkspaceWindow(QMainWindow):
             text = "Example data, no file loaded.  " + text
         self.scope.setText(text)
         self._populate_tabs()
+        # the Data tab lists what the analysis on show reads: one run, or every
+        # run, so its columns are laid out again when the analysis changes
+        self._fill_data()
         # the Input tab draws the analysis on show, so it is redrawn when the
         # analysis changes rather than keeping the other one's chart
         if getattr(self, "_input_fig", None) is not None:
             self._fill_input()
+        # the line at the foot belongs to the analysis on show: the other one's
+        # last result would read as if it described this screen
+        page = self.single if self._analysis == "single" else self.multi
+        if getattr(page, "result", None):
+            self._set_status(self._result_line(page), "ok")
+        else:
+            self._set_status("Multi heating rate has not been run yet.  Press Run."
+                             if self._analysis == "multi" else
+                             "Single heating rate has not been run yet.  Press Run.", "ok")
 
     # ---- getting a chart and its numbers out of the program
 
@@ -3397,17 +3409,24 @@ class WorkspaceWindow(QMainWindow):
             page = self.results.widget(i)
             if page is None:
                 continue
-            for table in page.findChildren(QTableWidget):
+            # the Data tab is a table itself, not a page holding one, so it has to
+            # be taken as it is or Print this tab would say there is nothing there
+            tables = ([page] if isinstance(page, QTableWidget)
+                      else page.findChildren(QTableWidget))
+            for table in tables:
                 if table.rowCount() == 0:
                     continue
+                # a hidden column is not on the screen, so it is not on the page
+                cols = [c for c in range(table.columnCount())
+                        if not table.isColumnHidden(c)]
                 headers = []
-                for c in range(table.columnCount()):
+                for c in cols:
                     item = table.horizontalHeaderItem(c)
                     headers.append(item.text() if item is not None else "")
                 rows = []
                 for r in range(table.rowCount()):
                     row = []
-                    for c in range(table.columnCount()):
+                    for c in cols:
                         cell = table.item(r, c)
                         row.append(cell.text() if cell is not None else "")
                     rows.append(row)
@@ -3504,11 +3523,18 @@ class WorkspaceWindow(QMainWindow):
             return
         self._set_status("Sent to the printer.", "ok")
 
+    def _derived_columns(self):
+        """Which columns of the Data tab are computed rather than in the file.
+
+        Multi heating rate puts the heating rate in the first column, so the
+        computed ones sit one place further right there."""
+        return (3, 4, 5) if self._analysis == "multi" else (2, 3, 4)
+
     def _set_derived_columns(self, on):
         """Show or hide the computed columns of the Data tab.  Display only: the
         smoothing, the \u03b1 grid, both analyses, the plots and the exports read the
         same numbers whether the columns are on screen or not."""
-        for col in (2, 3, 4):
+        for col in self._derived_columns():
             self.data_view.setColumnHidden(col, not on)
 
     def _set_status(self, text, kind="ok"):
@@ -3630,9 +3656,74 @@ class WorkspaceWindow(QMainWindow):
 
     # ---- the three shared views -----------------------------------------
 
+    def _data_columns(self):
+        """Give the Data tab the columns the analysis on show needs.
+
+        Single heating rate shows the one run selected under Source data.  Multi
+        heating rate has no single run to show: it reads every loaded run, so the
+        table carries them all and names each row's heating rate in the first
+        column, so a row never needs the run selector to be read.
+        """
+        tv = self.data_view
+        multi = self._analysis == "multi"
+        heads = (["\u03b2 (\u00b0C/min)", "T (\u00b0C)", "W",
+                  "\u03b1", "d\u03b1/dt", "in fit"] if multi
+                 else ["T (\u00b0C)", "W", "\u03b1", "d\u03b1/dt", "in fit"])
+        widths = ([100, 120, 120, 100, 120, 70] if multi else [150, 150, 130, 150, 90])
+        tv.clearContents()
+        tv.setRowCount(0)
+        tv.setColumnCount(len(heads))
+        tv.setHorizontalHeaderLabels(heads)
+        # a column hidden for the other analysis must not stay hidden here: the
+        # heating rate takes the first place in multi, so every index moves
+        for col in range(len(heads)):
+            tv.setColumnHidden(col, False)
+        for col, width in enumerate(widths):
+            tv.setColumnWidth(col, width)
+        on = self.source.show_derived.isChecked()
+        for col in self._derived_columns():
+            tv.setColumnHidden(col, not on)
+
+    def _fill_data_multi(self):
+        """Every loaded run in the Data tab, one block of rows per run, banded so
+        the boundary between runs is visible while scrolling."""
+        tv = self.data_view
+        cells = []
+        for n, (_idx, run) in enumerate(self.store.loaded_runs()):
+            rows = run["rows"]
+            try:
+                res = core.source_run([r[0] for r in rows], [r[1] for r in rows], run["beta"],
+                                      smooth=self.store.smooth, window=self.store.window,
+                                      alpha=run.get("alpha"))
+            except Exception:      # noqa: BLE001  a half-typed table has no conversion column
+                continue
+            alphas, rates = res["alpha"], res["dadt"]
+            for i, (t, w) in enumerate(rows):
+                a = alphas[i]
+                d = rates[i]
+                used = "yes"
+                if self.store.fit_window:
+                    used = "yes" if self.store.fit_lo <= a <= self.store.fit_hi else "no"
+                cells.append((n, [f"{run['beta']:g}", f"{t:g}",
+                                  "" if w is None else f"{w:g}", f"{a:.4f}",
+                                  "" if d is None else f"{d:.6g}", used]))
+        tv.setRowCount(len(cells))
+        band = QColor("#f4f5fa")
+        for i, (n, vals) in enumerate(cells):
+            for j, v in enumerate(vals):
+                item = QTableWidgetItem(v)
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                if n % 2:
+                    item.setBackground(band)
+                tv.setItem(i, j, item)
+
     def _fill_data(self):
         tv = self.data_view
-        tv.clearContents()
+        self._data_columns()
+        if self._analysis == "multi":
+            self._fill_data_multi()
+            return
         run = self.store.selected()
         if run is None:
             tv.setRowCount(0)

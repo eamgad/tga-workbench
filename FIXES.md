@@ -618,3 +618,19 @@ Qualifications, in the same style as the other section headings: the author's
 thanks to Prof. Dr. Mahmoud Mousa for his assistance in the scientific basis of
 the kinetics of thermal decomposition of solids.
 
+## v3.0.12: the Data tab carries every run in multi heating rate
+
+Single heating rate still shows the one run selected under Source data. Multi
+heating rate reads every loaded run, so its Data tab now lists them all: the
+heating rate in the first column, then T and W, then the computed columns when
+Show derived columns is on. Alternate runs carry a faint tint so the boundary
+between runs is visible while scrolling. On his four-block sheet that is 191
+rows: 49 at 5, 50 at 10, 47 at 15 and 45 at 20 degrees per minute.
+
+Print this tab also works on the Data tab now, in both modes, and prints only
+the columns on screen. Before, it said there was nothing on that tab to print,
+because the tab is a table itself rather than a page holding one.
+
+The line at the foot of the window follows the analysis on show instead of
+keeping the other one's last result.
+
