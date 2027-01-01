@@ -617,6 +617,97 @@ def plain_ground(fig, ax):
     ax.patch.set_alpha(1.0)
 
 
+class DraggableLegend:
+    """A legend he can pick up and drop anywhere on the chart.
+
+    Where it lands is kept in the page's position dict under its key, so the same
+    chart drawn again (a re-run, another model, a save or a print) puts the legend
+    back where he left it instead of in the default corner.
+    """
+
+    def __init__(self, legend, fig, key, store, registry):
+        self.legend = legend
+        self.fig = fig
+        self.key = key
+        self.store = store
+        self.registry = registry
+        owner = legend.axes if legend.axes is not None else fig
+        self.transform = owner.transAxes if hasattr(owner, "transAxes") else fig.transFigure
+        self.canvas = fig.canvas
+        self._offset = None
+        self._cids = [self.canvas.mpl_connect(name, getattr(self, name))
+                      for name in ("button_press_event", "motion_notify_event",
+                                   "button_release_event")]
+
+    def disconnect(self):
+        for cid in self._cids:
+            try:
+                self.canvas.mpl_disconnect(cid)
+            except Exception:      # noqa: BLE001
+                pass
+        self._cids = []
+
+    def _lower_left(self):
+        bbox = self.legend.get_window_extent()
+        inv = self.transform.inverted()
+        return inv.transform((bbox.x0, bbox.y0))
+
+    def button_press_event(self, event):
+        if getattr(event, "button", None) != 1 or event.x is None:
+            return
+        bbox = self.legend.get_window_extent()
+        if not (bbox.x0 <= event.x <= bbox.x1 and bbox.y0 <= event.y <= bbox.y1):
+            return
+        inv = self.transform.inverted()
+        lx, ly = inv.transform((bbox.x0, bbox.y0))
+        px, py = inv.transform((event.x, event.y))
+        self._offset = (px - lx, py - ly)
+
+    def motion_notify_event(self, event):
+        if self._offset is None or event.x is None:
+            return
+        inv = self.transform.inverted()
+        px, py = inv.transform((event.x, event.y))
+        self._place(px - self._offset[0], py - self._offset[1])
+        self.canvas.draw_idle()
+
+    def button_release_event(self, event):
+        if self._offset is None:
+            return
+        self._offset = None
+        self.store[self.key] = self._lower_left()
+        self.canvas.draw_idle()
+
+    def _place(self, x0, y0):
+        try:
+            self.legend.set_loc("lower left")
+        except AttributeError:          # very old matplotlib
+            self.legend._loc = 3
+        self.legend.set_bbox_to_anchor((x0, y0), transform=self.transform)
+
+
+def place_legend(owner, fig, key, store, registry, handles=None, labels=None,
+                 fontsize=9.0, default_loc="best", **kw):
+    """A framed legend that can be dragged, put back where it was left."""
+    common = dict(fontsize=fontsize, frameon=True, fancybox=False, edgecolor="#9aa0b4",
+                  framealpha=1.0, borderpad=0.6, labelspacing=0.45, borderaxespad=0.0)
+    args = (handles, labels) if handles is not None else ()
+    pos = store.get(key)
+    if pos is None:
+        legend = owner.legend(*args, loc=default_loc, **common, **kw)
+    else:
+        kw.pop("bbox_to_anchor", None)
+        legend = owner.legend(*args, loc="lower left", bbox_to_anchor=pos,
+                              bbox_transform=(owner.transAxes if hasattr(owner, "transAxes")
+                                              else fig.transFigure),
+                              **common, **kw)
+    old = registry.pop(key, None)
+    if old is not None:
+        old.disconnect()
+    registry[key] = DraggableLegend(legend, fig, key, store, registry)
+    return legend
+
+
 def style_axes(ax, xlabel, ylabel, title):
     from matplotlib.ticker import MaxNLocator
     ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -679,6 +770,9 @@ class SinglePage(QWidget):
     def __init__(self, go_home, store=None, parent=None):
         super().__init__(parent)
         self.setObjectName("page")
+        # where he dragged each legend, and the draggers in force
+        self._legend_pos = {}
+        self._legends = {}
         self.store = store if store is not None else SourceStore()
         self._store_version = -1
         self.result = None
@@ -1022,20 +1116,21 @@ class SinglePage(QWidget):
 
         fig, canvas = plot_canvas(300, 200)
         self.summary_fig = fig
-        self._single_plot(fig, canvas, self.result["overall_method"], self.result["overall"].model)
+        self._single_plot(fig, canvas, self.result["overall_method"], self.result["overall"].model,
+                          key="single-summary")
         pane = TwoAxisPane(left_w, canvas, thermo, self._split_sizes, "single_summary",
                            h_ratio=0.52, v_ratio=0.66, min_left=430, min_right=280,
                            min_bottom=140)
         lay.addWidget(pane, 1)
         return page
 
-    def _single_plot(self, fig, canvas, method, model):
+    def _single_plot(self, fig, canvas, method, model, key=None):
         """Draw the plot now, and redraw it whenever the pane is resized.
 
         Redrawing (rather than only re-fitting) lets the text shrink to fit when
         the chart is dragged narrow, so the title and axis titles stay inside.
         """
-        self._plot(fig, method, model)
+        self._plot(fig, method, model, key)
         canvas.mpl_connect("resize_event",
                            lambda event, c=canvas: self._on_single_resize(c))
 
@@ -1043,10 +1138,17 @@ class SinglePage(QWidget):
         args = getattr(canvas, "_plot_args", None)
         if not self.result or not args:
             return
+        if not canvas.isVisible():
+            # a chart on a tab that has just been replaced: drawing it again would
+            # only take the legend's dragger away from the chart now on screen
+            return
         self._plot(canvas.figure, *args)
 
-    def _plot(self, fig, method, model):
-        fig.canvas._plot_args = (method, model)
+    def _plot(self, fig, method, model, key=None):
+        # the legend position belongs to this chart, not to the method: the summary
+        # plot and the method's own tab are two charts and each keeps its own place
+        key = key or ("single-tab:" + method)
+        fig.canvas._plot_args = (method, model, key)
         fig.clear()
         ax = fig.add_subplot(111)
         plain_ground(fig, ax)
@@ -1070,7 +1172,8 @@ class SinglePage(QWidget):
                 linewidth=1.5, label="fit")
         style_axes(ax, "1/T  (1/K)", core.axis_label(method),
                    f"{method} · {model}\nEa {m.ea_kj:.2f} kJ/mol · R² {m.r2:.5f}")
-        ax.legend(fontsize=7, frameon=False, loc="best")
+        place_legend(ax, fig, key, self._legend_pos, self._legends,
+                     fontsize=9.0, default_loc="best")
         fit_drawing(fig, ax, pad=1.0)
 
     def _method_tab(self, method):
@@ -1137,6 +1240,9 @@ class MultiPage(QWidget):
     def __init__(self, go_home, store=None, parent=None):
         super().__init__(parent)
         self.setObjectName("page")
+        # where he dragged each legend, and the draggers in force
+        self._legend_pos = {}
+        self._legends = {}
         self.store = store if store is not None else SourceStore()
         self._store_version = -1
         self.result = None
@@ -1554,7 +1660,7 @@ class MultiPage(QWidget):
         lay.addWidget(pane, 1)
         return page
 
-    def _draw_summary(self, fig=None):
+    def _draw_summary(self, fig=None, key="multi-summary"):
         """Ea against conversion: the per-conversion points, and a straight fit through each."""
         if not hasattr(fig, "add_subplot"):
             # also called from the checkbox, which passes its own state
@@ -1589,7 +1695,8 @@ class MultiPage(QWidget):
             from matplotlib.lines import Line2D
             handles.append(Line2D([], [], color="#6b7280", linewidth=1.5))
             names.append("straight: least-squares fit")
-        ax.legend(handles, names, fontsize=7.0, frameon=False, loc="upper right")
+        place_legend(ax, fig, key, self._legend_pos, self._legends,
+                     handles, names, fontsize=9.5, default_loc="upper right")
         for i, (name, colour, slope, intercept, r2, x0, x1) in enumerate(fits):
             ax.text(0.995, 0.045 + 0.055 * (len(fits) - 1 - i),
                     f"{name}  slope {slope:+.2f} kJ/mol per \u03b1, intercept {intercept:.1f} kJ/mol, "
@@ -1729,25 +1836,34 @@ class MultiPage(QWidget):
             if py < 250:
                 short = (3, 4.9)         # a short chart: legend as a figure band below the axes
             elif py < 320:
-                ax.legend(fontsize=5.4, frameon=False, ncol=3, loc="upper center",
-                          bbox_to_anchor=(0.5, -0.26), handletextpad=0.3, columnspacing=0.9)
+                place_legend(ax, fig, "fit:" + key, self._legend_pos, self._legends,
+                             fontsize=7.6, default_loc="upper center",
+                             bbox_to_anchor=(0.5, -0.26), ncol=3,
+                             handletextpad=0.3, columnspacing=0.9)
             elif px < 360:
-                ax.legend(fontsize=5.4, frameon=False, ncol=1, loc="upper center",
-                          bbox_to_anchor=(0.5, -0.20), handletextpad=0.3, columnspacing=0.9)
+                place_legend(ax, fig, "fit:" + key, self._legend_pos, self._legends,
+                             fontsize=7.6, default_loc="upper center",
+                             bbox_to_anchor=(0.5, -0.20), ncol=1,
+                             handletextpad=0.3, columnspacing=0.9)
             elif px < 520:
-                ax.legend(fontsize=5.8, frameon=False, ncol=2, loc="upper center",
-                          bbox_to_anchor=(0.5, -0.20), handletextpad=0.3, columnspacing=0.9)
+                place_legend(ax, fig, "fit:" + key, self._legend_pos, self._legends,
+                             fontsize=7.6, default_loc="upper center",
+                             bbox_to_anchor=(0.5, -0.20), ncol=2,
+                             handletextpad=0.3, columnspacing=0.9)
             else:
-                ax.legend(fontsize=6.0, frameon=False, ncol=3, loc="upper center",
-                          bbox_to_anchor=(0.5, -0.20), handletextpad=0.3, columnspacing=0.9)
+                place_legend(ax, fig, "fit:" + key, self._legend_pos, self._legends,
+                             fontsize=7.6, default_loc="upper center",
+                             bbox_to_anchor=(0.5, -0.20), ncol=3,
+                             handletextpad=0.3, columnspacing=0.9)
         fit_drawing(fig, ax, pad=0.9)
         if short is not None:
             ncol, fs = short
             fig.subplots_adjust(bottom=0.38)
             hs, ns = ax.get_legend_handles_labels()
-            fig.legend(hs, ns, fontsize=fs, frameon=False, ncol=ncol,
-                       loc="lower center", bbox_to_anchor=(0.5, 0.02),
-                       handletextpad=0.3, columnspacing=0.9)
+            place_legend(fig, fig, "fit:" + key, self._legend_pos, self._legends,
+                         hs, ns, fontsize=fs, default_loc="lower center",
+                         bbox_to_anchor=(0.5, 0.02), ncol=ncol,
+                         handletextpad=0.3, columnspacing=0.9)
 
     def _friedman_tab(self):
         if "friedman" not in self.result:
@@ -3090,7 +3206,8 @@ class WorkspaceWindow(QMainWindow):
         r = self.single.result
         if r and self._single_fig is not None:
             self.single._single_plot(self._single_fig, self._single_canvas,
-                                     r["overall_method"], r["overall"].model)
+                                     r["overall_method"], r["overall"].model,
+                                     key="single-plot")
         return self._single_plot_widget
 
     def _multi_plot(self):
@@ -3105,7 +3222,7 @@ class WorkspaceWindow(QMainWindow):
             lay.addWidget(canvas, 1)
             self._multi_plot_widget = w
         if self.multi.result and self._multi_fig is not None:
-            self.multi._draw_summary(fig=self._multi_fig)
+            self.multi._draw_summary(fig=self._multi_fig, key="multi-plot")
         return self._multi_plot_widget
 
     def _populate_tabs(self):

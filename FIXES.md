@@ -499,3 +499,27 @@ not just the visible tab. Single heating rate: one row per model per method with
 slope, intercept, R2, Ea and A, then the thermodynamic block. Multi heating
 rate: one row per conversion with slope, intercept, R2 and Ea for each method,
 then a mean row.
+
+## v3.0.6: a legend he can pick up and drop
+
+The legend on every chart is now a framed box with larger text, and it can be
+dragged anywhere on the chart with the mouse.
+
+- The frame is drawn on a white ground, so the legend stays readable over the
+  points and the lines instead of relying on the empty corner.
+- Text size: 9.5 pt on the multi heating rate summary, 9.0 pt on the single
+  heating rate charts, 7.6 pt on the per-method fit charts (which carry up to
+  nine entries). Before, these were 7.0, 7.0 and 5.4 to 6.0 pt.
+- Pick the legend up with the left button anywhere inside the box and drop it
+  where it should sit. Its place is remembered per chart, for as long as the
+  page is open: running the analysis again, changing the model or the fit
+  window, resizing the window, saving the chart and printing the tab all put
+  the legend back where it was left rather than in its default corner.
+- Each chart keeps its own place: the summary chart on the Plot tab, the chart
+  beside the summary table, the single heating rate chart, and each method's fit
+  chart all move independently.
+- The exported PNG and the printed page take the legend from the same chart, so
+  they show it where it was dragged.
+
+Nothing in the data or the calculation changed; the self test prints the same 77
+lines.
