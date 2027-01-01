@@ -89,10 +89,11 @@ EXAMPLE_TEMPS = [
 EXAMPLE_DADT = core.derive_dadt(EXAMPLE_ALPHAS, EXAMPLE_BETAS, EXAMPLE_TEMPS)["dadt"]
 
 STYLE = """
-QMainWindow { background: #eef1fb; }
+/* the window ground is plain white: no tinted layout colour behind the panels */
+QMainWindow { background: #ffffff; }
+/* a page is plain white: no tinted wash behind the tables or the charts */
 QWidget#page {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #dbeafe, stop:0.5 #ede9fe, stop:1 #fce7f3);
+    background: #ffffff;
 }
 QFrame#topbar {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
@@ -604,6 +605,14 @@ def fit_drawing(fig, ax, pad=0.9):
                 tick.set_fontsize(size - shrink)
 
 
+def plain_ground(fig, ax):
+    """A chart on plain white: no tinted layout colour behind or inside it."""
+    fig.patch.set_facecolor("#ffffff")
+    fig.patch.set_alpha(1.0)
+    ax.set_facecolor("#ffffff")
+    ax.patch.set_alpha(1.0)
+
+
 def style_axes(ax, xlabel, ylabel, title):
     from matplotlib.ticker import MaxNLocator
     ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -1036,6 +1045,7 @@ class SinglePage(QWidget):
         fig.canvas._plot_args = (method, model)
         fig.clear()
         ax = fig.add_subplot(111)
+        plain_ground(fig, ax)
         pairs = self.result.get("used") if self.result else None
         if not pairs:
             return
@@ -1049,7 +1059,8 @@ class SinglePage(QWidget):
             except (ValueError, ZeroDivisionError, OverflowError):
                 ys.append(float("nan"))
         m = next(x for x in self.result["methods"][method].models if x.model == model)
-        ax.plot(xs, ys, "o", color="#4f46e5", markersize=5, label="data")
+        ax.plot(xs, ys, "o", color="#4f46e5", markersize=2.4, markeredgewidth=0,
+                label="data")
         line_x = [min(xs), max(xs)]
         ax.plot(line_x, [m.slope * x + m.intercept for x in line_x], "-", color="#ef5b5b",
                 linewidth=1.5, label="fit")
@@ -1548,6 +1559,7 @@ class MultiPage(QWidget):
             return
         fig.clear()
         ax = fig.add_subplot(111)
+        plain_ground(fig, ax)
         keys = ["kas", "fwo", "iterative"] + (["friedman"] if "friedman" in self.result else [])
         labels = {"kas": "KAS", "fwo": "FWO", "iterative": "Iterative", "friedman": "Friedman"}
         colors = {"kas": "#4f46e5", "fwo": "#ef5b5b", "iterative": "#12a594", "friedman": "#e08c12"}
@@ -1557,7 +1569,8 @@ class MultiPage(QWidget):
             xs = [r["alpha"] for r in self.result[k]]
             ys = [r["ea_kj"] for r in self.result[k]]
             # the points stay exactly where the calculation put them
-            ax.plot(xs, ys, "o", label=labels[k], color=colors[k], markersize=4.0)
+            ax.plot(xs, ys, "o", label=labels[k], color=colors[k], markersize=2.2,
+                    markeredgewidth=0)
             if show_fit and len(xs) >= 2:
                 slope, intercept, r2 = core.linfit(xs, ys)
                 x0, x1 = min(xs), max(xs)
@@ -1674,6 +1687,7 @@ class MultiPage(QWidget):
         self._fit_index[key] = index
         fig.clear()
         ax = fig.add_subplot(111)
+        plain_ground(fig, ax)
         ylab = {"kas": "ln(\u03b2/T\u00b2)", "fwo": "ln(\u03b2)",
                 "friedman": "ln(d\u03b1/dt)", "iterative": "ln(\u03b2/H(x))"}[key]
         title = {"kas": "KAS: ln(\u03b2/T\u00b2) against 1000/T",
@@ -1694,7 +1708,8 @@ class MultiPage(QWidget):
             except Exception:      # noqa: BLE001
                 continue
             c = colors[j % len(colors)]
-            ax.plot(xs, ys, "o", ms=4, color=c, label=f"\u03b1={a:g}  R\u00b2={row['r2']:.5f}")
+            ax.plot(xs, ys, "o", ms=2.2, markeredgewidth=0, color=c,
+                    label=f"\u03b1={a:g}  R\u00b2={row['r2']:.5f}")
             x0, x1 = min(xs), max(xs)
             ax.plot([x0, x1],
                     [row["slope"] * x0 + row["intercept"], row["slope"] * x1 + row["intercept"]],
@@ -3047,6 +3062,8 @@ class WorkspaceWindow(QMainWindow):
             self._single_fig = fig
             self._single_canvas = canvas
             w = QWidget()
+            w.setObjectName("plotground")
+            w.setStyleSheet("QWidget#plotground { background: #ffffff; }")
             lay = QVBoxLayout(w)
             lay.setContentsMargins(10, 10, 10, 10)
             lay.addWidget(canvas, 1)
@@ -3062,6 +3079,8 @@ class WorkspaceWindow(QMainWindow):
             fig, canvas = plot_canvas(320, 220)
             self._multi_fig = fig
             w = QWidget()
+            w.setObjectName("plotground")
+            w.setStyleSheet("QWidget#plotground { background: #ffffff; }")
             lay = QVBoxLayout(w)
             lay.setContentsMargins(10, 10, 10, 10)
             lay.addWidget(canvas, 1)

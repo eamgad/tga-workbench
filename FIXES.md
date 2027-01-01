@@ -446,3 +446,22 @@ and the second run's note names the ignored column. The self test now writes a
 workbook with weights and a deliberately different alpha beside them, checks that
 alpha comes from W and that the file's column is named as ignored, and checks
 that a conversion-only sheet is refused with the reason.
+
+## v3.0.4: plain charts, finer points
+
+The charts sat on the app's tinted ground: the window background was #eef1fb and
+the pages carried a blue-to-pink wash, which showed as a coloured band around
+each plot. The plotted points were also large.
+
+- The window ground and the pages are plain white now, and every chart is drawn
+  on an explicitly white figure and axes, so nothing tinted shows behind or
+  around a plot.
+- The points are smaller: the single heating rate fit chart went from 5.0 to 2.4
+  and the multi heating rate charts from 4.0 to 2.2, with no marker edge, so a
+  dense run reads as fine dots instead of blobs.
+- Applied to all three charts: the single heating rate fit chart, the multi
+  heating rate summary of Ea against alpha, and the per-method fit charts on the
+  KAS, FWO, Friedman and Iterative tabs.
+
+Nothing in the data or the calculation changed; the self test prints the same 77
+lines.
