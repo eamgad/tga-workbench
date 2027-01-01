@@ -551,3 +551,46 @@ sharing the plot and the Ea, and differing only in A.
 
 The Wanjun pre-exponential factor is not in this build: it waits on which peak
 temperature is meant. The self test prints the same 77 lines.
+
+## v3.0.8: the program opens on his own sheet
+
+The four runs of TGA-66693ff2.xlsx (5, 10, 15 and 20 degC/min, 49, 50, 47 and 45
+rows) are now the data the program opens with, instead of the synthetic example
+it used to carry.
+
+They are compiled into the program, in kinetics/default_sheet.py, and not
+shipped as a data file beside the exe: the exe is one file, so a separate sheet
+can be lost, renamed or blocked, and then the program would open on nothing. As
+compiled values it opens on the same data everywhere, with no file present and
+nothing to configure.
+
+- The left panel names it: "Default sheet TGA-66693ff2.xlsx, opened with the
+  program." in place of "Example data, no file loaded", and the Source, Summary,
+  Input and printed-page captions name it the same way.
+- Run, Export CSV, Save chart as PNG and Print this tab all work on it straight
+  from startup, with nothing loaded.
+- Loading a file still replaces it. The synthetic example stays in the code as a
+  fallback, but it is no longer what opens.
+
+On the default sheet: multi heating rate gives KAS 101.31, FWO 103.59, Iterative
+102.08 and Friedman 112.38 kJ/mol, and single heating rate on run 1 gives Tang et
+al., F3/2, Ea 249.84 kJ/mol - the same numbers his file gives when it is loaded
+by hand.
+
+The self test prints 82 lines: it adds the default sheet's four heating rates,
+its row counts and the first and last T/W pair of each run, so the compiled data
+cannot drift without the build failing.
+
+The Input tab also had a fault of its own, found when the multi heating rate
+chart was checked: the canvas is reused between drawings and was never told to
+repaint, so after switching from single to multi the tab kept the previous
+picture (one curve, "run 1") while the figure behind it already held four. It is
+repainted now, and the chart is redrawn whenever the analysis changes or the tab
+comes to the front. Multi heating rate draws every loaded run in one chart, one
+colour per run, with the legend naming each by its heating rate.
+
+The header band and the selected tab are pale grey now instead of the purple
+gradient, with dark text: the band a light grey (#eef0f3 to #dcdfe5) and the
+selected tab (#c9cfda) a shade deeper than the idle tabs (#eef0f7), so the tab
+being looked at still reads at a glance. The charts keep every colour they had;
+the Run button and the About button keep their own look.

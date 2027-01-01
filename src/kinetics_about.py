@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_TITLE = "TGA Workbench"
-APP_VERSION = "3.0.7"
+APP_VERSION = "3.0.8"
 BUILD_DATE = "1 January 2027"
 
 ORCID_URL = "https://orcid.org/0000-0002-3458-3502"

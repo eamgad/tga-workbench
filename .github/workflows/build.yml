@@ -1,4 +1,4 @@
-name: Build TGA Workbench v3.0.7
+name: Build TGA Workbench v3.0.8
 
 on:
   push:
@@ -138,6 +138,11 @@ jobs:
             'xlsx_blocks_three_apart_rows=10,10,10,10'
             'xlsx_blocks_three_apart_skipped=1'
             'xlsx_blocks_three_apart_skipped_message=sheet ''friedman method'', row 9, column B: ''None'' is not a number. The column is headed ''W''.'
+            '--- v3.0.8: the sheet the program opens with ---',
+            'default_betas=5,10,15,20',
+            'default_rows=49,50,47,45',
+            'default_first_tw=157.7/98.9,168.6/98.63,176.6/98.35,182/98.35',
+            'default_last_tw=200.9/80.89,212.7/80.81,218.1/80.88,221.7/80.92'
           )
           if ($lines.Count -ne $expected.Count) {
             Write-Error "the self test printed $($lines.Count) lines, expected $($expected.Count)"

@@ -61,6 +61,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 
 from kinetics import core
+from kinetics.default_sheet import DEFAULT_BETAS, DEFAULT_NAME, DEFAULT_ROWS
 from kinetics.workbooks import SourceFileError, read_source_file
 from kinetics_about import AboutDialog
 from kinetics_about import APP_VERSION
@@ -101,17 +102,17 @@ QWidget#page {
 }
 QFrame#topbar {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #4f46e5, stop:0.5 #7c3aed, stop:1 #db2777);
-    border: none;
+        stop:0 #eef0f3, stop:1 #dcdfe5);
+    border: none; border-bottom: 1px solid #cfd3da;
 }
-QLabel#brand { color: #ffffff; font-size: 21px; font-weight: 700; }
-QLabel#brandsub { color: #eee9ff; font-size: 13px; }
+QLabel#brand { color: #1b1d23; font-size: 21px; font-weight: 700; }
+QLabel#brandsub { color: #4b5162; font-size: 13px; }
 QPushButton#aboutbtn {
-    background: rgba(255,255,255,0.20); color: #ffffff;
-    border: 1px solid rgba(255,255,255,0.60);
+    background: #ffffff; color: #26293a;
+    border: 1px solid #c3c8d2;
     border-radius: 10px; padding: 8px 20px; font-size: 15px; font-weight: 600;
 }
-QPushButton#aboutbtn:hover { background: rgba(255,255,255,0.34); }
+QPushButton#aboutbtn:hover { background: #f4f5f8; border-color: #aab0bd; }
 QLabel { color: #1b1d23; font-size: 14px; }
 QLabel#h1 { font-size: 25px; font-weight: 700; }
 QLabel#h2 { font-size: 16px; font-weight: 700; }
@@ -173,8 +174,8 @@ QTabBar::tab {
     border-radius: 9px; font-size: 14px;
 }
 QTabBar::tab:selected {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4f46e5, stop:1 #7c3aed);
-    color: #ffffff;
+    background: #c9cfda; color: #1b1d23;
+    border: 1px solid #aeb5c2;
 }
 QScrollBar:vertical { background: #f2f3f9; width: 12px; margin: 0; }
 QScrollBar::handle:vertical { background: #c9cde0; border-radius: 6px; min-height: 26px; }
@@ -1698,7 +1699,8 @@ class MultiPage(QWidget):
                 fits.append((labels[k], colors[k], slope, intercept, r2, x0, x1))
         style_axes(ax, "conversion \u03b1", "Ea (kJ/mol)",
                    "Activation energy against conversion"
-                   + ("  (example data, no file loaded)" if self.store.example else ""))
+                   + ("  (default sheet, opened with the program)" if self.store.default_sheet
+                      else ("  (example data, no file loaded)" if self.store.example else "")))
         handles, names = ax.get_legend_handles_labels()
         if fits:
             from matplotlib.lines import Line2D
@@ -2024,10 +2026,14 @@ class SourceStore:
     """
 
     def __init__(self):
-        self.runs = [{"beta": b, "rows": list(r)} for b, r in zip(SOURCE_BETAS, SOURCE_EXAMPLE)]
-        # True until a file has been read: the rows above are the built-in example,
-        # not the user's data, and every note that describes them says so.
-        self.example = True
+        # the program opens on the user's own sheet, compiled into it, so there is
+        # a file to read nothing of and nothing beside the exe to lose
+        self.runs = [{"beta": b, "rows": list(r), "alpha": None, "sheet": DEFAULT_NAME}
+                     for b, r in zip(DEFAULT_BETAS, DEFAULT_ROWS)]
+        self.default_sheet = True
+        # the synthetic example is still in the code as a fallback, and is no
+        # longer what opens
+        self.example = False
         # sheets the last file carried that could not be read, named in full
         self.skipped_sheets: list[str] = []
         # alpha and dalpha/dt columns the last file carried, which were not read
@@ -2039,6 +2045,14 @@ class SourceStore:
         self.fit_lo = 0.05
         self.fit_hi = 0.95
         self.version = 0
+
+    def source_name(self):
+        """How the data on screen is named, wherever a screen names it."""
+        if self.default_sheet:
+            return f"the default sheet, {DEFAULT_NAME}"
+        if self.example:
+            return "example data, no file loaded"
+        return "the loaded file"
 
     def touch(self):
         self.version += 1
@@ -2081,8 +2095,12 @@ class SourceStore:
         pairs, res, run = self.single_pairs()
         if res is None:
             return ""
-        source = ("Example data, no file loaded" if self.example
-                  else f"Source: run {self.current + 1}")
+        if self.default_sheet:
+            source = f"Default sheet {DEFAULT_NAME}, run {self.current + 1}"
+        elif self.example:
+            source = "Example data, no file loaded"
+        else:
+            source = f"Source: run {self.current + 1}"
         bits = [f"{source}, \u03b2 {run['beta']:g} \u00b0C/min, "
                 f"{res['points']} rows, {self.smoothing_clause(res['points'])}"]
         if self.fit_window:
@@ -2120,8 +2138,12 @@ class SourceStore:
 
     def multi_note(self, n_runs, points):
         betas = [f"{r['beta']:g}" for _, r in self.loaded_runs()]
-        source = ("Example data, no file loaded" if self.example
-                  else f"Source: {n_runs} run{'s' if n_runs != 1 else ''}")
+        if self.default_sheet:
+            source = f"Default sheet {DEFAULT_NAME}, {n_runs} runs"
+        elif self.example:
+            source = "Example data, no file loaded"
+        else:
+            source = f"Source: {n_runs} run{'s' if n_runs != 1 else ''}"
         return (f"{source} (\u03b2 {', '.join(betas)} \u00b0C/min), "
                 f"{self.smoothing_clause(points)} per run")
 
@@ -2566,6 +2588,7 @@ class SourcePage(QWidget):
         self.store.skipped_sheets = list(runs[0].get("skipped") or []) if runs else []
         self.store.ignored_columns = list(runs[0].get("ignored") or []) if runs else []
         self.store.example = False
+        self.store.default_sheet = False
         self.current = 0
         self._rebuild_run_box()
         self._load_run(0)
@@ -2926,6 +2949,15 @@ def selftest(out_path: str) -> int:
     lines.append(f"xlsx_blocks_three_apart_skipped={len(apart[0].get('skipped') or [])}")
     lines.append("xlsx_blocks_three_apart_skipped_message="
                  + ((apart[0].get("skipped") or [""])[0]))
+    # ---- v3.0.8: the sheet the program opens with
+    # it is compiled in, so the build proves both the data it carries and the
+    # numbers the program shows before anything is loaded
+    from kinetics.default_sheet import DEFAULT_BETAS, DEFAULT_ROWS
+    lines.append("--- v3.0.8: the sheet the program opens with ---")
+    lines.append("default_betas=" + ",".join(f"{b:g}" for b in DEFAULT_BETAS))
+    lines.append("default_rows=" + ",".join(str(len(r)) for r in DEFAULT_ROWS))
+    lines.append("default_first_tw=" + ",".join(f"{r[0][0]:g}/{r[0][1]:g}" for r in DEFAULT_ROWS))
+    lines.append("default_last_tw=" + ",".join(f"{r[-1][0]:g}/{r[-1][1]:g}" for r in DEFAULT_ROWS))
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0
@@ -3023,6 +3055,10 @@ class WorkspaceWindow(QMainWindow):
         self._switch_analysis(0)
         self._fill_data()
         self._fill_input()
+        # the sheet the program opens with is already loaded, so the analysis is
+        # run once at startup: Export CSV, Save chart as PNG and Print this tab
+        # all work without the user loading or pressing anything first
+        QTimer.singleShot(0, self._run)
 
     # ---- the left column -------------------------------------------------
 
@@ -3214,6 +3250,7 @@ class WorkspaceWindow(QMainWindow):
         self.input_text.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
         self.input_text.setMaximumHeight(140)
         input_lay.addWidget(self.input_text)
+        self._input_shown = None
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         self.output_view.setStyleSheet("QPlainTextEdit { font-family: Consolas, monospace; font-size: 13px; }")
@@ -3266,6 +3303,9 @@ class WorkspaceWindow(QMainWindow):
                 w.setParent(None)
         self.results.addTab(self.data_view, "Data")
         self.results.addTab(self.input_view, "Input")
+        if not getattr(self, "_input_tab_wired", False):
+            self.results.currentChanged.connect(self._on_result_tab)
+            self._input_tab_wired = True
         self.results.addTab(self.output_view, "Output")
         items = []
         while page.tabs.count():
@@ -3309,10 +3349,16 @@ class WorkspaceWindow(QMainWindow):
                     "per conversion, and a single run is not enough.")
         # the line describes what is on screen, so it never counts the example as
         # if it were the user's file
-        if self.store.example:
+        if self.store.default_sheet:
+            text = f"Default sheet {DEFAULT_NAME}, opened with the program.  " + text
+        elif self.store.example:
             text = "Example data, no file loaded.  " + text
         self.scope.setText(text)
         self._populate_tabs()
+        # the Input tab draws the analysis on show, so it is redrawn when the
+        # analysis changes rather than keeping the other one's chart
+        if getattr(self, "_input_fig", None) is not None:
+            self._fill_input()
 
     # ---- getting a chart and its numbers out of the program
 
@@ -3366,8 +3412,8 @@ class WorkspaceWindow(QMainWindow):
 
     def _tab_caption(self):
         run = self.store.selected()
-        source = ("example data, no file loaded" if self.store.example
-                  else (self._loaded_name or "the loaded file"))
+        source = (self._loaded_name or self.store.source_name()
+                  if not self.store.default_sheet else self.store.source_name())
         bits = [f"{APP_TITLE} {APP_VERSION}",
                 "single heating rate" if self._analysis == "single" else "multi heating rate",
                 self.results.tabText(self.results.currentIndex()),
@@ -3474,7 +3520,7 @@ class WorkspaceWindow(QMainWindow):
         if err:
             # nothing on screen has changed, so the message says what is still
             # there: a failed load must not leave a screen that reads like loaded data
-            still = ("the example data, no file loaded" if self.store.example
+            still = (self.store.source_name() if self.store.default_sheet or self.store.example
                      else f"the last file that loaded, {self._loaded_name}")
             self._set_status(" ".join(err.split())
                              + f"  The screen still shows {still}.", "error")
@@ -3638,10 +3684,20 @@ class WorkspaceWindow(QMainWindow):
                                          else "off, raw weights"))
         lines.append("fit window    " + (f"\u03b1 {self.store.fit_lo:g} to {self.store.fit_hi:g}"
                                          if self.store.fit_window else "off, every row"))
-        lines.append("source        " + ("example data, no file loaded" if self.store.example
+        lines.append("source        " + (self.store.source_name() if
+                                         (self.store.default_sheet or self.store.example)
                                          else "the loaded file"))
         self.input_text.setPlainText("\n".join(lines))
         self._draw_input_chart()
+
+    def _on_result_tab(self, index):
+        """Redraw the Input tab's chart when that tab comes to the front."""
+        if self.results.tabText(index) != "Input":
+            return
+        if getattr(self, "_input_fig", None) is None:
+            return
+        if self._input_shown != self._analysis:
+            self._fill_input()
 
     def _draw_input_chart(self):
         """The loaded data as a picture: TGA on the left axis, heat flow on the right."""
@@ -3649,6 +3705,7 @@ class WorkspaceWindow(QMainWindow):
         fig.clear()
         ax = fig.add_subplot(111)
         plain_ground(fig, ax)
+        self._input_shown = self._analysis
         if self._analysis == "single":
             run = self.store.selected()
             shown = [run] if run is not None else []
@@ -3701,12 +3758,16 @@ class WorkspaceWindow(QMainWindow):
             column = heat_runs[0].get("dsc_column")
             where = f"column {column} ('{header}')" if column else f"'{header}'"
             self.input_caption.setText(f"Heat flow read from {where}; the right axis carries it.")
+        elif self.store.default_sheet:
+            self.input_caption.setText(f"No heat-flow (DSC) column in {DEFAULT_NAME}, so the "
+                                       "chart draws the TGA curve alone.")
         elif self.store.example:
             self.input_caption.setText("Example data: no heat-flow column, so the chart "
                                        "draws the TGA curve alone.")
         else:
             self.input_caption.setText("No heat-flow (DSC) column in this file, so the chart "
                                        "draws the TGA curve alone.")
+        self._input_canvas.draw_idle()
 
     def _fill_output(self):
         if self._analysis == "single":
