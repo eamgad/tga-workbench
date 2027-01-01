@@ -1,4 +1,4 @@
-name: Build TGA Workbench v3.0.15
+name: Build TGA Workbench v3.0.16
 
 on:
   push:

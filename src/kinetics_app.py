@@ -3280,6 +3280,24 @@ class WorkspaceWindow(QMainWindow):
         for col, width in enumerate((150, 150, 130, 150, 90)):
             self.data_view.setColumnWidth(col, width)
 
+        # multi heating rate shows the file the way the workbook has it: one block
+        # per run, side by side, each headed with its heating rate.  The blocks sit
+        # in a scrolling row so a long file scrolls sideways instead of squeezing
+        self.data_multi = QWidget()
+        self.data_multi.setObjectName("multirow")
+        mlay = QVBoxLayout(self.data_multi)
+        mlay.setContentsMargins(0, 0, 0, 0)
+        self.multi_blocks_scroll = QScrollArea()
+        self.multi_blocks_scroll.setWidgetResizable(True)
+        self.multi_blocks_scroll.setFrameShape(QFrame.NoFrame)
+        self.multi_blocks_row = QWidget()
+        self.multi_blocks_row.setObjectName("multirow")
+        self.multi_blocks_lay = QHBoxLayout(self.multi_blocks_row)
+        self.multi_blocks_lay.setContentsMargins(10, 10, 10, 10)
+        self.multi_blocks_lay.setSpacing(16)
+        self.multi_blocks_scroll.setWidget(self.multi_blocks_row)
+        mlay.addWidget(self.multi_blocks_scroll, 1)
+
         # the Input tab draws the data it describes: the TGA curve on the left
         # axis and, when the file carries one, the heat-flow curve on the right
         self.input_view = QWidget()
@@ -3342,7 +3360,7 @@ class WorkspaceWindow(QMainWindow):
 
     def _populate_tabs(self):
         page = self.single if self._analysis == "single" else self.multi
-        keep = {self.data_view, self.input_view, self.output_view,
+        keep = {self.data_view, self.data_multi, self.input_view, self.output_view,
                 self._multi_plot_widget, self._single_plot_widget}
         self.results.blockSignals(True)
         while self.results.count():
@@ -3350,7 +3368,8 @@ class WorkspaceWindow(QMainWindow):
             self.results.removeTab(0)
             if w is not None and w not in keep:
                 w.setParent(None)
-        self.results.addTab(self.data_view, "Data")
+        self.results.addTab(self.data_view if self._analysis == "single" else self.data_multi,
+                            "Data")
         self.results.addTab(self.input_view, "Input")
         if not getattr(self, "_input_tab_wired", False):
             self.results.currentChanged.connect(self._on_result_tab)
@@ -3473,6 +3492,9 @@ class WorkspaceWindow(QMainWindow):
                         row.append(cell.text() if cell is not None else "")
                     rows.append(row)
                 caption = self.results.tabText(i)
+                blk = table.property("block")
+                if blk:
+                    caption += f"  \u00b7  {blk} \u00b0C/min"
                 if len(pages) > 1 and i != index:
                     caption += " (the numbers behind this chart)"
                 out.append((caption, headers, rows))
@@ -3576,6 +3598,10 @@ class WorkspaceWindow(QMainWindow):
         """Show or hide the computed columns of the Data tab.  Display only: the
         smoothing, the \u03b1 grid, both analyses, the plots and the exports read the
         same numbers whether the columns are on screen or not."""
+        if self._analysis == "multi":
+            # the blocks carry the computed columns inside each run's group
+            self._fill_data_multi()
+            return
         for col in self._derived_columns():
             self.data_view.setColumnHidden(col, not on)
 
@@ -3733,43 +3759,96 @@ class WorkspaceWindow(QMainWindow):
         for col in self._derived_columns():
             tv.setColumnHidden(col, not on)
 
+    def _clear_multi_blocks(self):
+        while self.multi_blocks_lay.count():
+            item = self.multi_blocks_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
     def _fill_data_multi(self):
-        """Every loaded run in the Data tab, one block of rows per run, banded so
-        the boundary between runs is visible while scrolling."""
-        tv = self.data_view
-        cells = []
-        for n, (_idx, run) in enumerate(self.store.loaded_runs()):
+        """The file as the workbook has it: one block per run, side by side.
+
+        Each block is headed with its heating rate and then carries that run's own
+        rows, T and W, plus \u03b1, d\u03b1/dt and the in-fit flag when Show derived
+        columns is on.  The blocks are not padded to a common depth: his are 49, 50,
+        47 and 45 rows long and they end where the file ends."""
+        self._clear_multi_blocks()
+        derived = self.source.show_derived.isChecked()
+        heads = ["T (\u00b0C)", "W"]
+        widths = [92, 92]
+        if derived:
+            heads += ["\u03b1", "d\u03b1/dt", "in fit"]
+            widths += [92, 104, 58]
+        for _idx, run in self.store.loaded_runs():
             rows = run["rows"]
             try:
                 res = core.source_run([r[0] for r in rows], [r[1] for r in rows], run["beta"],
                                       smooth=self.store.smooth, window=self.store.window,
                                       alpha=run.get("alpha"))
+                alphas, rates = res["alpha"], res["dadt"]
             except Exception:      # noqa: BLE001  a half-typed table has no conversion column
-                continue
-            alphas, rates = res["alpha"], res["dadt"]
+                alphas, rates = [None] * len(rows), [None] * len(rows)
+            tv = QTableWidget(len(rows), len(heads))
+            tv.setHorizontalHeaderLabels(heads)
+            tv.verticalHeader().setVisible(True)
+            tv.verticalHeader().setDefaultSectionSize(22)
+            tv.setEditTriggers(QAbstractItemView.NoEditTriggers)
+            tv.setSelectionBehavior(QAbstractItemView.SelectRows)
+            tv.setSelectionMode(QAbstractItemView.SingleSelection)
+            tv.setWordWrap(False)
+            tv.setStyleSheet("QTableWidget { font-size: 13px; }")
+            hh = tv.horizontalHeader()
+            hh.setSectionResizeMode(QHeaderView.Fixed)
+            hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            for c, width in enumerate(widths):
+                tv.setColumnWidth(c, width)
             for i, (t, w) in enumerate(rows):
-                a = alphas[i]
-                d = rates[i]
-                used = "yes"
-                if self.store.fit_window:
-                    used = "yes" if self.store.fit_lo <= a <= self.store.fit_hi else "no"
-                cells.append((n, [f"{run['beta']:g}", f"{t:g}",
-                                  "" if w is None else f"{w:g}", f"{a:.4f}",
-                                  "" if d is None else f"{d:.6g}", used]))
-        tv.setRowCount(len(cells))
-        band = QColor("#f4f5fa")
-        for i, (n, vals) in enumerate(cells):
-            for j, v in enumerate(vals):
-                item = QTableWidgetItem(v)
-                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-                if n % 2:
-                    item.setBackground(band)
-                tv.setItem(i, j, item)
+                vals = [f"{t:g}", "" if w is None else f"{w:g}"]
+                if derived:
+                    a = alphas[i] if i < len(alphas) else None
+                    d = rates[i] if i < len(rates) else None
+                    used = "yes"
+                    if self.store.fit_window and a is not None:
+                        used = "yes" if self.store.fit_lo <= a <= self.store.fit_hi else "no"
+                    vals += ["" if a is None else f"{a:.4f}",
+                             "" if d is None else f"{d:.6g}", used]
+                for j, v in enumerate(vals):
+                    item = QTableWidgetItem(v)
+                    item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                    item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                    tv.setItem(i, j, item)
+            # the block stands at its own depth, so the blocks end where the runs do
+            # the block is exactly as wide as its columns, so no column is clipped
+            # and the block carries no scrollbar of its own: the row scrolls
+            tv.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            tv.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            tv.setFixedHeight(hh.sizeHint().height() + 22 * len(rows) + 4)
+            tv.setFixedWidth(sum(widths) + tv.verticalHeader().sizeHint().width()
+                             + 2 * tv.frameWidth() + 18)
+            # the last column takes any slack, so no column is ever cut off
+            hh.setSectionResizeMode(len(heads) - 1, QHeaderView.Stretch)
+            tv.setProperty("block", f"\u03b2 {run['beta']:g}")
+            wrap = QWidget()
+            wl = QVBoxLayout(wrap)
+            wl.setContentsMargins(0, 0, 0, 0)
+            wl.setSpacing(4)
+            cap = QLabel(f"\u03b2 = {run['beta']:g} \u00b0C/min")
+            cap.setObjectName("h2")
+            wl.addWidget(cap)
+            sub = QLabel(f"{len(rows)} rows")
+            sub.setObjectName("muted")
+            wl.addWidget(sub)
+            wl.addWidget(tv)
+            wl.addStretch(1)
+            self.multi_blocks_lay.addWidget(wrap, 0, Qt.AlignTop)
+        self.multi_blocks_lay.addStretch(1)
 
     def _fill_data(self):
         tv = self.data_view
-        self._data_columns()
+        if self._analysis == "single":
+            self._data_columns()
         # a result belongs to the run it was computed from: when the run on show is
         # another one, the foot line says so instead of reading as if it described it
         if self._analysis == "single" and self.single.result is not None:

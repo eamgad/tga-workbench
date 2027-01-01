@@ -670,3 +670,16 @@ The line at the foot of the window now names the run the numbers came from, and
 says so when the run on show is a different one: before, it kept the old numbers
 while reading with the new run's rate.
 
+## v3.0.16: the multi Data tab is four blocks side by side
+
+In multi heating rate the Data tab now shows the file the way the workbook has
+it: one block per run, side by side, in the order the Input tab plots them, each
+headed with its heating rate and its row count, then that run's own T and W. The
+blocks are not padded to a common depth: his are 49, 50, 47 and 45 rows and each
+ends where the file ends. With Show derived columns on, that run's alpha,
+dalpha/dt and in-fit follow inside its own block, so each run reads across as one
+group, and the row scrolls sideways rather than squeezing the columns.
+
+Single heating rate is unchanged: T, W, alpha, dalpha/dt and in-fit for the
+selected run.
+
