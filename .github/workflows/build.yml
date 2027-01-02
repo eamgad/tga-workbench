@@ -1,4 +1,4 @@
-name: Build TGA Workbench v3.0.16
+name: Build TGA Workbench v3.0.17
 
 on:
   push:
@@ -143,6 +143,16 @@ jobs:
             'default_rows=49,50,47,45',
             'default_first_tw=157.7/98.9,168.6/98.63,176.6/98.35,182/98.35',
             'default_last_tw=200.9/80.89,212.7/80.81,218.1/80.88,221.7/80.92'
+            '--- v3.0.17: the presentation inside the program ---'
+            'deck_found=True'
+            'deck_name=tga-workbench-presentation.pptx'
+            'deck_slides=25'
+            'deck_note_slides=25'
+            'deck_bytes=125358'
+            'deck_sha256=0e428a7367c9c78a9f8803d936302440e8ab54ad71bbf75efda41f8077057410'
+            'deck_staged_problem=none'
+            'deck_staged_name=tga-workbench-presentation.pptx'
+            'deck_staged_matches=True'
           )
           if ($lines.Count -ne $expected.Count) {
             Write-Error "the self test printed $($lines.Count) lines, expected $($expected.Count)"

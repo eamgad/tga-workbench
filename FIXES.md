@@ -683,3 +683,20 @@ group, and the row scrolls sideways rather than squeezing the columns.
 Single heating rate is unchanged: T, W, alpha, dalpha/dt and in-fit for the
 selected run.
 
+## v3.0.17: the presentation, and a button that opens it
+
+The talk now travels inside the exe the way the lecture notes do. It is a data
+file in the build, copied out to a folder that outlives the program before it is
+opened, because the folder a one-file exe unpacks into is deleted on exit and
+PowerPoint is still reading the file after that.
+
+Presentation sits in the header between Lecture notes and About. It opens the
+deck in whatever the machine uses for a .pptx, and it says which of three things
+went wrong when it cannot: the deck is not in this build, the copy to the
+temporary folder failed, or no program is set to open a .pptx. The three
+sentences are different, and each names what to do next.
+
+The build now proves the deck is inside it: the self test prints the deck's
+name, its slide count, its speaker-note count, its byte size and its sha256, and
+stages a copy, so a build that loses the deck fails on the runner instead of on
+his machine.

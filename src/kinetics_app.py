@@ -65,6 +65,9 @@ from kinetics.default_sheet import DEFAULT_BETAS, DEFAULT_NAME, DEFAULT_ROWS
 from kinetics.workbooks import SourceFileError, read_source_file
 from kinetics_about import AboutDialog
 from kinetics_about import APP_VERSION
+from presentation import DECK_NAME as DECK_FILE
+from presentation import open_presentation
+from presentation import staged_path as staged_deck_path
 
 APP_TITLE = "TGA Workbench"
 
@@ -2862,6 +2865,61 @@ def pdftest(out_dir: str) -> int:
     return 0
 
 
+def presentationtest(out_dir: str) -> int:
+    """Press Presentation and record what happened, without a person clicking.
+
+    Used to check a built program without opening a viewer:
+        "TGA Workbench.exe" --presentationtest C:\\path\\out
+    Writes presentationtest.txt, window-presentation.png and header-row.png
+    beside it.  The header strip is the row the parent asked to see: the
+    Presentation button beside About, as the program draws it.
+    """
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtTest import QTest
+
+    import presentation
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    os.makedirs(out_dir, exist_ok=True)
+    win = WorkspaceWindow()
+    win.resize(1280, 820)
+    win.show()
+    for _ in range(12):
+        app.processEvents()
+
+    bar = win.findChild(QFrame, "topbar")
+    buttons = [b.text() for b in bar.findChildren(QPushButton)] if bar else []
+    deck = presentation.presentation_path()
+    lines = [f"deck path {deck or '(missing)'}",
+             f"deck size {os.path.getsize(deck) if deck else 0}",
+             f"staged path {presentation.staged_path()}",
+             f"buttons in the header, left to right: {buttons}",
+             f"presentation button label {win.presentation_btn.text()!r}",
+             f"status before the click: {win.status.text()!r}"]
+
+    QTest.mouseClick(win.presentation_btn, Qt.LeftButton)
+    for _ in range(12):
+        app.processEvents()
+    lines.append(f"status after the click: {win.status.text()!r}")
+    staged = presentation.staged_path()
+    lines.append(f"staged copy exists {os.path.exists(staged)}")
+    lines.append(f"staged copy size {os.path.getsize(staged) if os.path.exists(staged) else 0}")
+
+    shot = win.grab()
+    shot.save(os.path.join(out_dir, "window-presentation.png"))
+    if bar:
+        top_left = bar.mapTo(win, QPoint(0, 0))
+        # a few pixels more than the bar: the buttons sit low in it, and the
+        # strip is meant to show them whole
+        strip = shot.copy(QRect(top_left.x(), top_left.y(),
+                                bar.width(), bar.height() + 12))
+        strip.save(os.path.join(out_dir, "header-row.png"))
+
+    with open(os.path.join(out_dir, "presentationtest.txt"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return 0
+
+
 def selftest(out_path: str) -> int:
     """Run the example data through both analyses and write the key numbers.
 
@@ -2998,6 +3056,37 @@ def selftest(out_path: str) -> int:
     lines.append("default_rows=" + ",".join(str(len(r)) for r in DEFAULT_ROWS))
     lines.append("default_first_tw=" + ",".join(f"{r[0][0]:g}/{r[0][1]:g}" for r in DEFAULT_ROWS))
     lines.append("default_last_tw=" + ",".join(f"{r[-1][0]:g}/{r[-1][1]:g}" for r in DEFAULT_ROWS))
+    # ---- v3.0.17: the presentation that travels inside the program
+    # The deck is a data file in the build, so the build proves it is there, how
+    # big it is, how many slides and speaker notes it carries, and that it can be
+    # copied out to a folder that outlives the program before it is opened.
+    import zipfile
+
+    import presentation
+
+    lines.append("--- v3.0.17: the presentation inside the program ---")
+    deck = presentation.presentation_path()
+    lines.append(f"deck_found={bool(deck)}")
+    lines.append(f"deck_name={DECK_FILE}")
+    blob = b""
+    if deck:
+        with open(deck, "rb") as fh:
+            blob = fh.read()
+        with zipfile.ZipFile(deck) as zf:
+            names = zf.namelist()
+        slides = [n for n in names
+                  if n.startswith("ppt/slides/slide") and n.endswith(".xml")]
+        notes = [n for n in names
+                 if n.startswith("ppt/notesSlides/notesSlide") and n.endswith(".xml")]
+        lines.append(f"deck_slides={len(slides)}")
+        lines.append(f"deck_note_slides={len(notes)}")
+    lines.append(f"deck_bytes={len(blob)}")
+    lines.append(f"deck_sha256={hashlib.sha256(blob).hexdigest() if blob else '(missing)'}")
+    staged, problem = presentation.stage()
+    lines.append(f"deck_staged_problem={problem or 'none'}")
+    lines.append(f"deck_staged_name={os.path.basename(staged) if staged else '(none)'}")
+    lines.append(f"deck_staged_matches="
+                 f"{bool(staged) and os.path.getsize(staged) == len(blob)}")
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0
@@ -3066,6 +3155,13 @@ class WorkspaceWindow(QMainWindow):
         self.lecture_btn.setCursor(Qt.PointingHandCursor)
         self.lecture_btn.clicked.connect(self._open_pdf)
         bl.addWidget(self.lecture_btn)
+        self.presentation_btn = QPushButton("Presentation")
+        self.presentation_btn.setObjectName("aboutbtn")
+        self.presentation_btn.setCursor(Qt.PointingHandCursor)
+        self.presentation_btn.setToolTip("The talk that ships with this program: "
+                                         + DECK_FILE)
+        self.presentation_btn.clicked.connect(self._open_presentation)
+        bl.addWidget(self.presentation_btn)
         about = QPushButton("About")
         about.setObjectName("aboutbtn")
         about.setCursor(Qt.PointingHandCursor)
@@ -4086,6 +4182,27 @@ class WorkspaceWindow(QMainWindow):
                              + (f" ({detail})" if detail else "")
                              + f".  The folder that holds it is {program_folder()}.", "warn")
 
+    def _open_presentation(self):
+        """Open the deck carried inside this build, or say why it cannot."""
+        path, problem = open_presentation()
+        if not problem:
+            self._set_status(f"Opening the presentation from {os.path.dirname(path)}.  "
+                             f"It travels inside the program: no internet, nothing to download.", "ok")
+        elif problem == "missing":
+            self._set_status(f"The presentation is not in this build: {DECK_FILE} was not "
+                             f"found in the program's assets folder.  The build is "
+                             f"{APP_VERSION}; the release page has the same version with the "
+                             f"deck inside it.", "warn")
+        elif problem == "copy":
+            self._set_status(f"The presentation could not be copied out of the program to "
+                             f"{os.path.dirname(staged_deck_path())}.  Nothing was opened, and "
+                             f"the folder it tried to write is named here so the reason can be "
+                             f"read off the machine.", "warn")
+        else:
+            self._set_status(f"The presentation was written to {path} but this machine has no "
+                             f"program set to open a .pptx file.  Open that file by hand, or set "
+                             f"a default program for .pptx and press Presentation again.", "warn")
+
     def _show_about(self):
         AboutDialog(self).exec()
 
@@ -4193,6 +4310,10 @@ def main():
         idx = sys.argv.index("--exporttest")
         out = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "exporttest"
         sys.exit(exporttest(out))
+    if "--presentationtest" in sys.argv:
+        idx = sys.argv.index("--presentationtest")
+        out = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "presentationtest"
+        sys.exit(presentationtest(out))
     if "--selftest" in sys.argv:
         idx = sys.argv.index("--selftest")
         out = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else "selftest.txt"
